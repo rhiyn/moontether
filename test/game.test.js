@@ -58,3 +58,18 @@ test('a full solo run: five worlds, four relics, one moon', () => {
   assert.ok(g.run.over?.win, `reached y=${g.b.y.toFixed(0)} after ${t.toFixed(0)}s, ${falls} falls, relics ${g.run.relics}`);
   assert.equal(g.run.relics.length, 4); assert.ok(g.run.dust > 0); assert.ok(g.score() > 3000);
 });
+test('two players light a lantern, share a relic and reach the moon together', () => {
+  const r = room(2), seen = [[], []]; r.games.forEach((g, i) => (g.on = k => seen[i].push(k))); r.games[0].start({ seed: 'duo', drift: true }); r.run(0.5);
+  const put = (x, y, z) => r.games.forEach((g, i) => g.b.place(x + i * 0.6, y + 0.05, z)), [h, c] = r.games;
+  let l = h.level.biomes[0].lanterns.find(q => q.id === 1); put(l.x, l.y, l.z); r.run(0.6);
+  for (const g of r.games) assert.equal(g.run.at, 1);
+  for (let k = 1; k < 5; k++) {
+    const w = h.level.biomes[k], p = w.pads[0];
+    r.games[0].b.place(p.x, w.y0 + 0.05, p.z); r.games[1].b.place(p.x + 4, w.y0 + 0.05, p.z); r.run(2); assert.equal(h.run.relics.length, k - 1, 'one player alone cannot choose');
+    put(p.x, w.y0, p.z); r.run(2.2);
+    for (const g of r.games) { assert.equal(g.run.relics.length, k); assert.equal(g.run.gate, k); assert.equal(g.run.at, k * 2); }
+  }
+  assert.deepEqual(h.run.relics, c.run.relics);
+  put(0, h.level.biomes[5].y0, 0); r.run(2.5);
+  for (const g of r.games) assert.ok(g.run.over?.win); for (const s of seen) for (const k of ['lantern', 'relic', 'over']) assert.ok(s.includes(k), k);
+});

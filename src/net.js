@@ -1,5 +1,8 @@
 // Rooms over WebRTC. The host is the hub; PeerJS's free cloud only introduces players to each other.
 /* global Peer */
+// shortcut: no relay (TURN), so two players who are both behind strict networks cannot connect. PeerJS's free
+// relays are gone; add a paid or self-hosted one here if that turns out to matter.
+const OPTS = { debug: 0, config: { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }] } };
 const PREFIX = 'moontether1-', ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ', MAX = 4;
 export const makeCode = () => Array.from(crypto.getRandomValues(new Uint8Array(5)), v => ABC[v % ABC.length]).join('');
 export const cleanCode = s => String(s || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 5);
@@ -10,7 +13,7 @@ export class Net {
 
   host() {
     this.role = 'host'; this.code = makeCode();
-    const peer = this.peer = new Peer(PREFIX + this.code, { debug: 0 });
+    const peer = this.peer = new Peer(PREFIX + this.code, OPTS);
     peer.on('open', () => this.h.open(this.code));
     peer.on('connection', c => c.on('open', () => this.accept(c)));
     peer.on('disconnected', () => !peer.destroyed && setTimeout(() => !peer.destroyed && peer.reconnect(), 1500)); // keep the room joinable
@@ -34,7 +37,7 @@ export class Net {
   }
   join(code, hello) {
     this.role = 'client'; this.code = code;
-    const peer = this.peer = new Peer({ debug: 0 });
+    const peer = this.peer = new Peer(OPTS);
     let up = false;
     const timer = setTimeout(() => !up && fail('timeout'), 15000);
     const fail = why => { clearTimeout(timer); if (this.role) { this.close(); this.h.closed(why); } };
