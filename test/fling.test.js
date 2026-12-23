@@ -1,0 +1,22 @@
+// Each side of a chain reacts to where the other one was a moment ago. That must never feed back into a slingshot.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { room, dist } from './room.js';
+import { rng } from '../src/core.js';
+
+// Players run, jump, grip and reel at random. Returns the fastest speed, longest chain and furthest drift seen.
+export function flail(n, lag, hz, relics, seed, sec = 20) {
+  const r = room(n, lag), rnd = rng(seed), a = Array(n).fill(0), w = { v: 0, gap: 0, out: 0 };
+  r.games[0].start({ seed: 'fling' + seed, drift: true }); r.run(0.5); for (const g of r.games) g.run.relics.push(...relics);
+  r.run(sec, (i, g) => {
+    if (rnd() < 0.04) a[i] = rnd() * 6.283; const b = g.b, o = r.games[i + 1]?.b;
+    w.v = Math.max(w.v, Math.hypot(b.vx, b.vy, b.vz)); w.out = Math.max(w.out, Math.hypot(b.x, b.z)); if (o && g.run.falls === r.games[i + 1].run.falls) w.gap = Math.max(w.gap, dist(b, o));
+    return { x: Math.cos(a[i]), z: Math.sin(a[i]), press: rnd() < 0.05, jump: true, reel: rnd() < 0.3, grip: rnd() < 0.1 };
+  }, 1 / hz);
+  return w;
+}
+if (!process.argv[2]) for (const relics of [[], ['spring']]) for (const n of [2, 4]) test(`${n} players flailing on a laggy line never get flung${relics.length ? ' (stretchy chain)' : ''}`, () => {
+  for (const [lag, hz] of [[0.04, 60], [0.2, 60], [0.1, 10]]) { const w = flail(n, lag, hz, relics, n * 10 + hz); assert.ok(w.v < 40 && w.gap < 22 && w.out < 60, `lag ${lag}, ${hz} Hz: ${JSON.stringify(w)}`); }
+});
+// node test/fling.test.js 4 0 sweeps 4 players over seeds 0 and 1 and prints the worst case
+else { const n = +process.argv[2], worst = {}; for (let s = +process.argv[3] || 0, e = s + 2; s < e; s++) for (const lag of [0.03, 0.12, 0.25]) for (const hz of [60, 10]) for (const re of [[], ['spring']]) { const w = flail(n, lag, hz, re, s * 97 + 5, 15); for (const k in w) worst[k] = Math.max(worst[k] || 0, w[k]); } console.log(n, JSON.stringify(worst)); }
