@@ -158,7 +158,12 @@ export class View {
     const cp = Math.cos(this.pitch), d = V(-Math.sin(this.yaw) * cp, -Math.sin(this.pitch), -Math.cos(this.yaw) * cp), max = 7.4;
     const h = game.level.ray(this.look.x, this.look.y, this.look.z, d.x, d.y, d.z, max, game.run.t, 0.3, 0.25);
     const want = h ? Math.max(1.3, h.d - 0.2) : max; this.dist = want < this.dist ? want : lerp(this.dist, want, 1 - Math.exp(-dt * 5));
-    c.position.copy(this.look).addScaledVector(d, this.dist); const sh = this.kick * this.kick * 0.22; c.position.x += Math.sin(this.t * 71) * sh; c.position.y += Math.cos(this.t * 83) * sh; c.lookAt(this.look.x - d.x * 10, this.look.y - d.y * 10, this.look.z - d.z * 10);
+    c.position.copy(this.look).addScaledVector(d, this.dist); const sh = this.kick * this.kick * 0.22; c.position.x += Math.sin(this.t * 71) * sh; c.position.y += Math.cos(this.t * 83) * sh;
+    // stay on the star's side of the water, or its surface fills the screen
+    const cy = c.position.y, sea = A.U.uSea.value, up = b.y + 1.1 > sea; if (up !== this.up) { this.up = up; this.dip = (this.camY ?? cy) - (up ? Math.max(cy, sea + 0.6) : Math.min(cy, sea - 0.35)); if (Math.abs(this.dip) > 9) this.dip = 0; }
+    this.dip *= Math.exp(-dt * 14); c.position.y = (up ? Math.max(cy, sea + 0.6) : Math.min(cy, sea - 0.35)) + this.dip;
+    if (this.tide.visible) c.position.y = Math.max(c.position.y, this.tide.position.y + 0.9);
+    this.camY = c.position.y; c.lookAt(this.look.x - d.x * 10, this.look.y - d.y * 10, this.look.z - d.z * 10);
     const sp = Math.hypot(b.vx, b.vy, b.vz), fov = 62 + clamp(sp - 9, 0, 20) * 0.6; c.fov = lerp(c.fov, fov, 1 - Math.exp(-dt * 5)); c.updateProjectionMatrix();
     // what the reticle points at, seen from the player
     const x = c.position.x, y = c.position.y, z = c.position.z, s = this.dist + 0.6, hit = game.level.ray(x - d.x * s, y - d.y * s, z - d.z * s, -d.x, -d.y, -d.z, 26, game.run.t, 0.15, 0.25), q = s + (hit ? hit.d : 26);
