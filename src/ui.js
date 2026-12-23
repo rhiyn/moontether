@@ -40,7 +40,7 @@ const XS = [14, 74, 34, 104, 58, 20];
 export function title(items) {
   const line = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), ul = h('ul', { className: 'sky' }), n = items.length;
   for (let i = 1; i < n; i++) { const l = document.createElementNS(line.namespaceURI, 'line'); for (const [k, v] of [['x1', XS[i - 1]], ['x2', XS[i]]]) l.setAttribute(k, v); l.setAttribute('y1', `${(i - 0.5) / n * 100}%`); l.setAttribute('y2', `${(i + 0.5) / n * 100}%`); line.append(l); }
-  ul.append(h('li', { style: 'position:absolute;inset:0;height:auto;padding:0', 'aria-hidden': 'true' }, line)); items.forEach(([t, f], i) => ul.append(h('li', { style: `--x:${XS[i]}px` }, h('button', { onclick: f }, pt(), t))));
+  ul.append(h('li', { style: 'position:absolute;inset:0;height:auto;padding:0;pointer-events:none', 'aria-hidden': 'true' }, line)); items.forEach(([t, f], i) => ul.append(h('li', { style: `--x:${XS[i]}px` }, h('button', { onclick: f }, pt(), t))));
   show(h('h1', { 'aria-label': 'Moontether' }, 'M', h('span', { className: 'links' }, h('i'), h('i'), h('i')), 'ntether'), h('p', { className: 'lede' }, 'You are a fallen star on a chain. Climb back to the moon, alone or with up to three friends.'), ul);
 }
 export const MODES = { climb: ['The climb', 'Five worlds, then the moon. A new tower every time.'], daily: ["Today's climb", 'The same tower for everyone today.'], endless: ['Endless', 'The worlds repeat and the Hush gets faster. How high can you go?'] };
