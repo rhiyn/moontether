@@ -115,7 +115,7 @@ export class View {
       if (c.bridge !== undefined) { const left = c.until - t, on = left > 0; l.mat.opacity = lerp(l.mat.opacity, on ? (left < 3 && Math.sin(t * 22) > 0 ? 0.35 : 0.85) : c.gate ? 0.04 : 0.1, 0.15); n.scale.setScalar(lerp(n.scale.x, on ? 1 : 0.86, 0.12)); }
     }
     for (const q of o.orbs || []) { const lit = [...game.players.values()].some(p => Math.hypot(p.b.x - q.e.x, p.b.y - q.e.y, p.b.z - q.e.z) < 1.6) || (game.solo && game.pip.st === 'stuck' && Math.hypot(game.pip.x - q.e.x, game.pip.y + MID - q.e.y - 0.9, game.pip.z - q.e.z) < 1.5); q.m.material.color.set(lit ? '#fff2c4' : '#c98a2c').multiplyScalar(lit ? 3 : 0.9 + Math.sin(t * 3) * 0.25); }
-    if (o.lamp) o.lamp.m.material.color.set(R.at >= o.lamp.l.id ? '#ffd27a' : '#5b6478').multiplyScalar(R.at >= o.lamp.l.id ? 2.6 : 0.8);
+    if (o.lamp) o.lamp.m.material.color.set(R.at >= o.lamp.l.id ? '#ffd27a' : '#5b6478').multiplyScalar(R.at >= o.lamp.l.id ? 1.6 : 0.8);
     const p = {}; for (const q of o.shades) { const gone = R.shades.has(q.s.id); if (gone && q.m.visible) { shadeAt(q.s, t, p); this.burst(p, '#c79bff', 26, 6); } q.m.visible = !gone; if (!gone) { shadeAt(q.s, t, p); q.m.position.set(p.x, p.y, p.z); q.m.rotation.y = -(q.s.w * t + q.s.ph); q.m.scale.setScalar(1 + Math.sin(t * 5 + q.s.ph) * 0.06); q.m.children[1].rotation.y = t; } }
     o.motes?.update(R.motes, this, me);
     o.far?.children.forEach(m => { if (m.userData.spin) m.rotateZ(m.userData.spin * dt); });
@@ -190,7 +190,7 @@ const orb = new THREE.SphereGeometry(1, 24, 18), eyeG = new THREE.CapsuleGeometr
 const visor = m => new THREE.SphereGeometry(1, 30, 14, Math.PI / 2 - 0.92 - m, 1.84 + m * 2, 1.17 - m, 0.86 + m * 2); // a band wrapped round the front of the helmet
 const visorG = visor(0), rimG = visor(0.09);
 export function makeStar(color, look = {}) {
-  const root = new THREE.Group(), lean = new THREE.Group(), head = new THREE.Group(), white = std(new THREE.Color('#e9edf8').lerp(new THREE.Color(color), 0.16), { emissive: color, emissiveIntensity: 0.07 }), tint = std(color, { emissive: color, emissiveIntensity: 0.25 }), glow = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(2.1) });
+  const root = new THREE.Group(), lean = new THREE.Group(), head = new THREE.Group(), white = std(new THREE.Color('#e9edf8').lerp(new THREE.Color(color), 0.16), { emissive: color, emissiveIntensity: 0.07 }), tint = std(color, { emissive: color, emissiveIntensity: 0.25 }), glow = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(1.35) });
   const add = (to, g, m, p, s = [1, 1, 1]) => { const q = new THREE.Mesh(g, m); q.position.set(...p); q.scale.set(...s); q.castShadow = true; to.add(q); return q; };
   add(lean, torso, white, [0, 0, 0]); add(lean, new THREE.TorusGeometry(0.2, 0.082, 10, 26), tint, [0, 0.79, 0]).rotation.x = Math.PI / 2;
   add(lean, new THREE.TorusGeometry(0.31, 0.03, 8, 30), std('#8f9ab0', { metalness: 0.7, roughness: 0.3 }), [0, 0.36, 0]).rotation.x = Math.PI / 2;
@@ -201,7 +201,7 @@ export function makeStar(color, look = {}) {
   const hs = add(head, A.starGeo, glow, [0, 0.52, 0], [0.42, 0.42, 0.42]); hs.castShadow = false;
   const feet = [-1, 1].map(s => add(root, orb, white, [s * 0.14, 0.08, 0], [0.105, 0.085, 0.15])), hands = [-1, 1].map(s => add(lean, orb, tint, [s * 0.41, 0.52, 0], [0.095, 0.095, 0.095]));
   hat(head, look.hat, color, add, hs);
-  const light = new THREE.PointLight(color, 1.6, 9, 1.8); light.position.y = 1.7; root.add(light); root.add(lean);
+  const light = new THREE.PointLight(color, 2.2, 9, 1.8); light.position.y = 3.4; /* high enough not to burn out the star's own head */ root.add(light); root.add(lean);
   return { root, lean, head, eyes, feet, hands, star: hs, light, tail: new Tail(color), step: 0, squash: 0, air: 0, blink: 3 };
 }
 function hat(h, k, color, add, star) {
@@ -241,7 +241,7 @@ class Tail { // a short cloth ribbon trailing from the scarf
 function makePip() {
   const g = new THREE.Group(), m = new THREE.Mesh(A.starGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffd27a').multiplyScalar(1.35) })); m.scale.setScalar(0.95); g.add(m);
   for (const s of [-1, 1]) { const e = new THREE.Mesh(eyeG, new THREE.MeshBasicMaterial({ color: '#2b1a08' })); e.position.set(s * 0.065, 0.02, 0.115); e.scale.setScalar(0.85); g.add(e); }
-  g.add(new THREE.PointLight('#ffcf7a', 2, 6, 1.8)); return g;
+  const l = new THREE.PointLight('#ffcf7a', 1.2, 6, 1.8); l.position.y = 1.6; g.add(l); return g;
 }
 function makeShade() {
   const g = new THREE.Group(), v = 'varying vec3 n,v;void main(){n=normalMatrix*normal;vec4 q=modelViewMatrix*vec4(position,1.);v=-q.xyz;gl_Position=projectionMatrix*q;}', m = new THREE.ShaderMaterial({ transparent: true, vertexShader: v, fragmentShader: 'varying vec3 n,v;void main(){float f=1.-abs(dot(normalize(n),normalize(v)));gl_FragColor=vec4(mix(vec3(.01,.004,.03),vec3(1.5,.45,2.1),pow(f,2.4)),.94);}' });

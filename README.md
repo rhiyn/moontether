@@ -15,8 +15,8 @@ Every climb is a new tower. There is also a daily tower shared by everyone, an e
 | W A S D, mouse | Move, look |
 | Space | Jump, hold for higher |
 | Right mouse or Shift | Grip a wall, or plant your feet |
-| Left mouse | Reel the chain in |
-| E | Toss a friend, or throw Pip |
+| Left mouse | Reel the chain in. Alone, throw Pip, then hold to reel |
+| E | Toss a friend, or throw Pip and call him back |
 | 1 2 3 4 | Quick chat |
 | Esc | Pause |
 

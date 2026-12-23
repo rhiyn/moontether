@@ -133,7 +133,7 @@ const did = {};
 const LESSONS = [
   [() => did.move > 0.8, () => 'Move with [W] [A] [S] [D] and look with the mouse'],
   [() => did.jump > 2, () => 'Jump with [Space]. Hold it to go higher'],
-  [() => did.toss > 0, () => (game.solo ? 'Aim at a ledge and press [E] to throw Pip. He sticks where he lands' : 'Stand next to a friend and press [E] to toss them')],
+  [() => did.toss > 0, () => (game.solo ? 'Aim the dot at a ledge and press [Left mouse] to throw Pip. He sticks where he lands' : 'Stand next to a friend and press [E] to toss them')],
   [() => did.reel > 0.5, () => (game.solo ? 'When Pip holds, keep [Left mouse] down to reel yourself in' : 'Hold [Left mouse] to reel the chain in and pull a friend up')],
   [() => did.grip > 0.5, () => 'Hold [Right mouse] or [Shift] to grip a wall, then jump to climb it'],
 ];
@@ -148,7 +148,7 @@ function teach(dt, i) {
 }
 
 // ---------- input ----------
-const keys = new Set(), mouse = { l: false, r: false }; let press = false, pausedAt = 0, clicked = false;
+const keys = new Set(), mouse = { l: false, r: false }; let press = false, pausedAt = 0, clicked = false, throwBy = 0; // a throw asked for a moment before landing still happens
 const lock = again => { // Chrome refuses for about a second after Esc, so ask once more
   const no = () => again !== true && setTimeout(() => state === 'play' && !paused && !game.run.over && !document.pointerLockElement && lock(true), 1400);
   try { canvas.requestPointerLock?.()?.catch?.(no); } catch { no(); }
@@ -166,12 +166,12 @@ addEventListener('keydown', e => {
   if (state === 'play' && !paused && !game.run.over) {
     if (e.code === 'Escape') return pause(); if (e.ctrlKey || e.metaKey) return;
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
-    if (!e.repeat) { if (e.code === 'Space') press = true; if (e.code === 'KeyE' || e.code === 'KeyQ') tossed = 1; if (/^Digit[1-4]$/.test(e.code)) game.ask({ k: 'say', i: +e.code[5] - 1 }); } keys.add(e.code);
+    if (!e.repeat) { if (e.code === 'Space') press = true; if (e.code === 'KeyE' || e.code === 'KeyQ') { if (game.solo && game.pip.st !== 'stuck' && game.pip.st !== 'fly') throwBy = performance.now() + 350; else tossed = 1; } if (/^Digit[1-4]$/.test(e.code)) game.ask({ k: 'say', i: +e.code[5] - 1 }); } keys.add(e.code);
   } else if (e.code === 'Escape' && paused && performance.now() - pausedAt > 300) resume(); // some browsers send the Esc that freed the mouse as well
 });
 addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', () => { at = null; keys.clear(); mouse.l = mouse.r = false; });
 addEventListener('pointerdown', () => audio.wake());
-canvas.addEventListener('mousedown', e => { if (state !== 'play' || paused) return; clicked = true; if (!document.pointerLockElement) lock(); if (e.button === 0) { mouse.l = true; if (game.solo && game.pip.st === 'follow' && view.canStick && !game.b.grip) tossed = 1; } if (e.button === 2) mouse.r = true; });
+canvas.addEventListener('mousedown', e => { if (state !== 'play' || paused) return; clicked = true; if (!document.pointerLockElement) lock(); if (e.button === 0) { mouse.l = true; if (game.solo && game.pip.st !== 'stuck' && game.pip.st !== 'fly') throwBy = performance.now() + 350; } if (e.button === 2) mouse.r = true; });
 addEventListener('mouseup', e => { if (e.button === 0) mouse.l = false; if (e.button === 2) mouse.r = false; });
 addEventListener('contextmenu', e => state === 'play' && e.preventDefault());
 addEventListener('mousemove', e => { if (state !== 'play' || paused || game.run.over) return; track(e); const k = v => Math.max(-200, Math.min(200, v)) * 0.0023; look(k(e.movementX), k(e.movementY)); });
@@ -179,6 +179,7 @@ let held = false;
 document.addEventListener('pointerlockchange', () => { const had = held; held = !!document.pointerLockElement; if (had && !held && state === 'play' && !paused && !game.run.over && !bot) pause(); });
 function read(dt) {
   if (bot) return drive(dt);
+  if (game.solo && performance.now() < throwBy && game.pip.charge) { throwBy = 0; tossed = 1; }
   if (at && !document.pointerLockElement) look(edge(at[0], innerWidth) * 2.6 * dt, edge(at[1], innerHeight) * 1.3 * dt);
   const on = c => keys.has(c), f = (on('KeyW') || on('ArrowUp')) - (on('KeyS') || on('ArrowDown')), s = (on('KeyD') || on('ArrowRight')) - (on('KeyA') || on('ArrowLeft')), l = Math.hypot(f, s) || 1, sy = Math.sin(view.yaw), cy = Math.cos(view.yaw);
   const i = { x: (sy * f - cy * s) / l, z: (cy * f + sy * s) / l, jump: on('Space'), press, grip: mouse.r || on('ShiftLeft') || on('ShiftRight'), reel: mouse.l, toss: !!tossed, aim: view.aim || { x: 0, y: 1, z: 0 } }; press = false; tossed = 0; return i;

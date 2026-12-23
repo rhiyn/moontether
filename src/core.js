@@ -405,23 +405,26 @@ export function stepBody(b, inp, lvl, t, dt, M, links, cols) {
 export class Pip {
   constructor() { Object.assign(this, { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, st: 'follow', c: null, hold: 0, charge: 1, len: PIP_REACH, ground: null, grip: null, reel: 0 }); }
   toss(b, dx, dy, dz) {
-    if (this.st !== 'follow') { this.release(); return false; }
+    if (this.st === 'fly' || this.st === 'stuck') { this.release(); return false; }
     if (!this.charge) return false;
     this.charge--; this.st = 'fly'; this.x = b.x; this.y = b.y + 0.3; this.z = b.z; this.vx = dx * 30; this.vy = dy * 30; this.vz = dz * 30;
     return true;
   }
-  release() { if (this.st !== 'follow') { this.st = 'back'; this.grip = null; this.c = null; } }
+  release() { if (this.st === 'fly') this.charge = 1; if (this.st !== 'follow') { // a miss costs nothing
+    this.st = 'back'; this.grip = null; this.c = null; } }
   step(b, lvl, t, dt, M, cols) {
     if (b.ground && this.st !== 'fly' && this.st !== 'stuck') this.charge = 1;
     if (this.st === 'fly') {
-      this.x += this.vx * dt; this.y += this.vy * dt; this.z += this.vz * dt; this.vy -= 6 * dt;
-      for (const c of cols) if (solid(c, t, M) && c.kind !== 'bar' && sphere(c, this.x, this.y + MID, this.z, 0.24)) {
+      this.x += this.vx * dt; this.y += this.vy * dt; this.z += this.vz * dt; // no drop: he goes exactly where you point
+      const d = Math.hypot(this.x - b.x, this.y - b.y, this.z - b.z), r = 0.24 + clamp((d - 2) * 0.1, 0, 0.45); // and catches a ledge he only just misses
+      for (const c of cols) if (solid(c, t, M) && c.kind !== 'bar' && sphere(c, this.x, this.y + MID, this.z, c.slick ? 0.24 : r)) {
         if (c.slick) return this.release();
+        const gap = Math.max(0, r - hit.d - 0.24); this.x -= hit.x * gap; this.y -= hit.y * gap; this.z -= hit.z * gap;
         this.st = 'stuck'; this.c = c; this.grip = { c }; this.hold = 7 * M.grip; this.vx = this.vy = this.vz = 0;
         this.len = Math.max(2, Math.hypot(this.x - b.x, this.y - b.y, this.z - b.z) + 0.2);
         return 'stick';
       }
-      if (Math.hypot(this.x - b.x, this.y - b.y, this.z - b.z) > M.reach) this.release();
+      if (d > M.reach) this.release();
     } else if (this.st === 'stuck') {
       if (this.c.mv) carry(this, this.c);
       this.hold -= dt;

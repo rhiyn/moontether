@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Game } from '../src/game.js';
 import { Bot } from './bot.js';
-import { DT } from '../src/core.js';
+import { DT, Pip } from '../src/core.js';
 import { room, idle, dist as d } from './room.js';
 
 for (const n of [2, 3, 4]) test(`${n} players share one world, one chain order and one clock`, () => {
@@ -85,4 +85,11 @@ test('every tap of jump counts on any screen, and just before landing', () => {
   const r = room(1), g = r.games[0]; g.start({ seed: 'tap', drift: true }); r.run(1); const y = g.b.y;
   g.b.place(g.b.x, y + 0.32, g.b.z); g.tick(1 / 60, { ...idle(), press: true, jump: true }); let top = 0; r.run(0.5, () => { top = Math.max(top, g.b.y - y); return { jump: true }; });
   assert.ok(top > 1, 'a press just before landing jumps on landing');
+});
+test('Pip goes where he is thrown, catches near misses, and a miss is free', () => {
+  const lvl = c => ({ cols: [c] }), M = { reach: 10, grip: 1 }, b = { x: 0, y: 5, z: 0, yaw: 0, ground: null };
+  const thin = { t: 'b', x: 8, y: 6, z: 0, hx: 1, hy: 0.2, hz: 1, cs: 1, sn: 0 };
+  const fly = (dy, times = 1) => { const p = new Pip(); let r; for (let k = 0; k < times; k++) { const l = Math.hypot(8, dy); assert.ok(p.toss(b, 8 / l, dy / l, 0), 'throw ' + k); r = null; for (let i = 0; i < 90 && p.st === 'fly'; i++) r = p.step(b, null, 0, DT, M, lvl(thin).cols) || r; } return { p, r }; };
+  assert.equal(fly(0).r, 'stick'); assert.equal(fly(0.55).r, 'stick');
+  const miss = fly(-3, 3); assert.equal(miss.p.st, 'back'); assert.equal(miss.p.charge, 1); // three misses in a row without landing
 });
