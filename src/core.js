@@ -287,8 +287,8 @@ export function stepBody(b, inp, lvl, t, dt, M, links, cols) {
   if (on?.mv) carry(b, on);
   if (on && !solid(on, t, M)) { b.grip = null; b.ground = null; }
 
-  b.coyote = b.ground ? 0.12 : b.coyote - dt;
-  b.buffer = inp.press ? 0.13 : b.buffer - dt;
+  b.coyote = b.ground ? 0.15 : b.coyote - dt;
+  b.buffer = inp.press ? 0.2 : b.buffer - dt;
   b.lock -= dt; b.hop -= dt;
   b.reel = clamp(b.reel + (inp.reel ? 0.85 * M.winch : -2.2) * dt, 0, 1);
   const wish = Math.hypot(inp.x, inp.z);

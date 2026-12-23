@@ -73,3 +73,16 @@ test('two players light a lantern, share a relic and reach the moon together', (
   put(0, h.level.biomes[5].y0, 0); r.run(2.5);
   for (const g of r.games) assert.ok(g.run.over?.win); for (const s of seen) for (const k of ['lantern', 'relic', 'over']) assert.ok(s.includes(k), k);
 });
+test('every tap of jump counts on any screen, and just before landing', () => {
+  for (const hz of [30, 60, 144, 165, 240]) {
+    const r = room(1), g = r.games[0]; let jumps = 0, taps = 0; g.start({ seed: 'tap', drift: true }); r.run(1, null, 1 / hz);
+    for (let i = 0; i < 40; i++) {
+      r.run(0.9 + i * 0.0013, null, 1 / hz); assert.ok(g.b.ground, 'standing'); taps++;
+      g.tick(1 / hz, { ...idle(), press: true, jump: true }); r.run(0.05, () => ({ jump: true }), 1 / hz); if (g.b.vy > 5) jumps++;
+    }
+    assert.equal(jumps, taps, `${hz} Hz: ${jumps} of ${taps} taps jumped`);
+  }
+  const r = room(1), g = r.games[0]; g.start({ seed: 'tap', drift: true }); r.run(1); const y = g.b.y;
+  g.b.place(g.b.x, y + 0.32, g.b.z); g.tick(1 / 60, { ...idle(), press: true, jump: true }); let top = 0; r.run(0.5, () => { top = Math.max(top, g.b.y - y); return { jump: true }; });
+  assert.ok(top > 1, 'a press just before landing jumps on landing');
+});

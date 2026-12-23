@@ -119,7 +119,9 @@ export class Game {
       this.moveRemote(dt);
       this.level.near(this.b.x, this.b.y + 1, this.b.z, 14, this.cols);
       const M = this.mods();
+      input.press ||= this.tapJump; input.toss ||= this.tapToss; // a fast screen draws frames with no step in them: keep the tap for the next one
       while (n--) { this.step(input, M); input.press = false; input.toss = false; }
+      this.tapJump = input.press; this.tapToss = input.toss;
       this.sweep(M, dt);
       if (this.host) this.rule(dt, M);
       R.top = Math.max(R.top, this.b.y);
