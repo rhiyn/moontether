@@ -98,7 +98,7 @@ function bank() { const d = Math.max(0, (game.run?.dust || 0) - banked); banked 
 function on(k, d) {
   const R = game.run;
   switch (k) {
-    case 'begin': state = 'play'; paused = clicked = view.hidePip = false; banked = R.dust; UI.hide(); UI.hud(true); view.begin(game); view.yaw = Math.atan2(game.level.biomes[Math.floor(R.at / 2)].cols[1]?.x || 1, game.level.biomes[Math.floor(R.at / 2)].cols[1]?.z || 0); lesson = save.seen ? 99 : 0; seenWorld = -1; lock(); if (params.has('bot')) import('../test/bot.js').then(m => (bot = new m.Bot(game.level))); break;
+    case 'begin': state = 'play'; at = null; paused = clicked = view.hidePip = false; banked = R.dust; UI.hide(); UI.hud(true); view.begin(game); view.yaw = Math.atan2(game.level.biomes[Math.floor(R.at / 2)].cols[1]?.x || 1, game.level.biomes[Math.floor(R.at / 2)].cols[1]?.z || 0); lesson = save.seen ? 99 : 0; seenWorld = -1; lock(); if (params.has('bot')) import('../test/bot.js').then(m => (bot = new m.Bot(game.level))); break;
     case 'body': audio.play(d); if (d === 'thud') { view.kick = 1; view.puff(game.b, 16, 4); } if (d === 'land') view.puff(game.b, 5, 1.6); if (d === 'jump') view.puff(game.b, 4, 1.3); break;
     case 'mote': if (d.by === game.me || !game.solo) audio.play('mote'); if (R.dust >= 200) feat('rich'); break;
     case 'shade': audio.play('shade'); save.shades++; if (R.slain >= 8) feat('slice'); if (save.shades >= 100) feat('hunter'); store(); break;
@@ -149,9 +149,17 @@ function teach(dt, i) {
 
 // ---------- input ----------
 const keys = new Set(), mouse = { l: false, r: false }; let press = false, pausedAt = 0, clicked = false;
-const lock = () => { try { canvas.requestPointerLock?.()?.catch?.(() => {}); } catch { /* the pane may refuse; the mouse still steers */ } };
+const lock = again => { // Chrome refuses for about a second after Esc, so ask once more
+  const no = () => again !== true && setTimeout(() => state === 'play' && !paused && !game.run.over && !document.pointerLockElement && lock(true), 1400);
+  try { canvas.requestPointerLock?.()?.catch?.(no); } catch { no(); }
+};
+// Where the browser never hands over the mouse, resting it against an edge of the window keeps the camera turning.
+let at = null; const edge = (v, size) => (v < size * 0.05 ? -1 : v > size * 0.95 ? 1 : 0);
+const track = e => { at = document.pointerLockElement ? null : [e.clientX, e.clientY]; };
+document.documentElement.addEventListener('mouseleave', e => { if (state === 'play' && !paused) track(e); });
+const look = (x, y) => { view.yaw -= x * save.mouse; view.pitch = Math.max(-1.35, Math.min(1.2, view.pitch - y * save.mouse)); };
 const unlock = () => document.pointerLockElement && document.exitPointerLock();
-function pause() { if (state !== 'play' || game.run.over || paused) return; paused = true; pausedAt = performance.now(); keys.clear(); mouse.l = mouse.r = false; unlock(); UI.pause(!game.solo, { resume, leave: () => { bank(); leave(); }, change: () => audio.level(save.vol) }); }
+function pause() { if (state !== 'play' || game.run.over || paused) return; paused = true; at = null; pausedAt = performance.now(); keys.clear(); mouse.l = mouse.r = false; unlock(); UI.pause(!game.solo, { resume, leave: () => { bank(); leave(); }, change: () => audio.level(save.vol) }); }
 function resume() { paused = false; UI.hide(); lock(); }
 addEventListener('keydown', e => {
   audio.wake(); if (e.target.tagName === 'INPUT') return;
@@ -161,16 +169,17 @@ addEventListener('keydown', e => {
     if (!e.repeat) { if (e.code === 'Space') press = true; if (e.code === 'KeyE' || e.code === 'KeyQ') tossed = 1; if (/^Digit[1-4]$/.test(e.code)) game.ask({ k: 'say', i: +e.code[5] - 1 }); } keys.add(e.code);
   } else if (e.code === 'Escape' && paused && performance.now() - pausedAt > 300) resume(); // some browsers send the Esc that freed the mouse as well
 });
-addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', () => { keys.clear(); mouse.l = mouse.r = false; });
+addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', () => { at = null; keys.clear(); mouse.l = mouse.r = false; });
 addEventListener('pointerdown', () => audio.wake());
 canvas.addEventListener('mousedown', e => { if (state !== 'play' || paused) return; clicked = true; if (!document.pointerLockElement) lock(); if (e.button === 0) { mouse.l = true; if (game.solo && game.pip.st === 'follow' && view.canStick && !game.b.grip) tossed = 1; } if (e.button === 2) mouse.r = true; });
 addEventListener('mouseup', e => { if (e.button === 0) mouse.l = false; if (e.button === 2) mouse.r = false; });
 addEventListener('contextmenu', e => state === 'play' && e.preventDefault());
-addEventListener('mousemove', e => { if (state !== 'play' || paused || game.run.over) return; const k = 0.0023 * save.mouse; view.yaw -= Math.max(-200, Math.min(200, e.movementX)) * k; view.pitch = Math.max(-1.35, Math.min(1.2, view.pitch - Math.max(-200, Math.min(200, e.movementY)) * k)); });
+addEventListener('mousemove', e => { if (state !== 'play' || paused || game.run.over) return; track(e); const k = v => Math.max(-200, Math.min(200, v)) * 0.0023; look(k(e.movementX), k(e.movementY)); });
 let held = false;
 document.addEventListener('pointerlockchange', () => { const had = held; held = !!document.pointerLockElement; if (had && !held && state === 'play' && !paused && !game.run.over && !bot) pause(); });
 function read(dt) {
   if (bot) return drive(dt);
+  if (at && !document.pointerLockElement) look(edge(at[0], innerWidth) * 2.6 * dt, edge(at[1], innerHeight) * 1.3 * dt);
   const on = c => keys.has(c), f = (on('KeyW') || on('ArrowUp')) - (on('KeyS') || on('ArrowDown')), s = (on('KeyD') || on('ArrowRight')) - (on('KeyA') || on('ArrowLeft')), l = Math.hypot(f, s) || 1, sy = Math.sin(view.yaw), cy = Math.cos(view.yaw);
   const i = { x: (sy * f - cy * s) / l, z: (cy * f + sy * s) / l, jump: on('Space'), press, grip: mouse.r || on('ShiftLeft') || on('ShiftRight'), reel: mouse.l, toss: !!tossed, aim: view.aim || { x: 0, y: 1, z: 0 } }; press = false; tossed = 0; return i;
 }
