@@ -39,9 +39,12 @@ test('falling stars land in the same place for everyone, knock you, and leave st
   assert.ok(seen.includes('meteor') && seen.includes('knock')); const m = h.rocks[0], dust = h.run.dust; c.b.place(m.x, m.y + 0.05, m.z); r.run(0.4); if (!h.run.motes.has(m.id)) assert.fail('loot'); assert.equal(h.run.dust, c.run.dust); assert.ok(h.run.dust >= dust);
 });
 test('things happen in the sky on a real climb, and a surge only comes with room to run', () => {
-  for (let s = 0; s < 6; s++) { const g = new Game(), seen = []; g.addPlayer(0, 'a'); g.start({ seed: 'sky' + s }); g.on = (k, d) => k === 'sky' && seen.push([d.s.kind, d.s.t, g.run.tide]);
+  const kinds = {};
+  for (let s = 0; s < 6; s++) { const g = new Game(), seen = []; g.addPlayer(0, 'a'); g.start({ seed: 'sky' + s }); g.on = (k, d) => k === 'sky' && seen.push([d.s.kind, g.b.y - g.run.tide, g.run.rise]);
     const w = g.level.biomes[0], c = g.level.byId.get(w.route[8].id); for (let i = 0; i < 60 * 60 * 5; i++) { g.b.place(c.x, c.y + c.hy + 0.02, c.z); g.run.tide = Math.min(g.run.tide, c.y - 14); g.tick(1 / 60, { x: 0, z: 0, aim: { x: 0, y: 1, z: 0 } }); }
-    assert.ok(seen.length >= 4 && seen.length <= 8, `${seen.length} events in five minutes`); }
+    assert.ok(seen.length >= 4 && seen.length <= 8, `${seen.length} events in five minutes`);
+    for (const [k, room, rise] of seen) { kinds[k] = (kinds[k] || 0) + 1; if (k === 'surge') assert.ok(room >= 12 && rise, `surge with ${room.toFixed(1)} m of room`); } }
+  for (const k of ['meteors', 'comet', 'surge']) assert.ok(kinds[k], `no ${k}: ${JSON.stringify(kinds)}`); if (process.env.SHOW) console.log(kinds);
 });
 test('streaks multiply stardust and end when you stop', () => {
   const g = start(1).games[0]; const ids = g.level.biomes.flatMap(b => b.motes).map(m => m.id); for (let i = 0; i < 12; i++) g.judge(0, { k: 'mote', id: ids[i] });
