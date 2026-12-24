@@ -1,6 +1,6 @@
 // The run: players, chain order, tide, stardust, relics, winning and losing.
 // Every machine simulates its own player. The host owns the shared rules and relays everything.
-import { Level, Body, Pip, Band, stepBody, solid, mods, touches, shadeAt, DT, MID, CIRCUIT_TIME, RELICS, startGlow, clamp } from './core.js';
+import { Level, Body, Pip, Band, stepBody, solid, mods, touches, shadeAt, DT, MID, CIRCUIT_TIME, RELICS, startGlow, clamp, lerp } from './core.js';
 import { growTo, offer } from './gen.js';
 
 export const WORLDS = 5;
@@ -92,11 +92,15 @@ export class Game {
   // Position packets. Anything malformed is dropped.
   packMe() {
     const b = this.b, p = this.pip;
-    return [b.x, b.y, b.z, b.vx, b.vy, b.vz, b.yaw, (b.ground ? 1 : 0) | (b.grip ? 2 : 0) | (b.taut ? 4 : 0) | (b.grip && !b.grip.floor ? 8 : 0), b.reel, b.stam].map(round);
+    return [b.x, b.y, b.z, b.vx, b.vy, b.vz, b.yaw, (b.ground ? 1 : 0) | (b.grip ? 2 : 0) | (b.taut ? 4 : 0) | (b.grip && !b.grip.floor ? 8 : 0), b.reel, b.stam, this.run.falls, this.run.t].map(round);
   }
   read(id, s) {
     const p = this.players.get(id);
-    if (!p || id === this.me || !Array.isArray(s) || s.length !== 10 || !s.every(num)) return;
+    if (!p || !Array.isArray(s) || s.length !== 12 || !s.every(num)) return;
+    // s[11] is the sender's clock. It follows the host's, one trip late, so the host can tell how long a trip takes and tells everyone.
+    if (this.host) s[11] = p.late = clamp(lerp(p.late || 0, (this.run.t - s[11] + 0.04) / 2, 0.1), 0, 0.3);
+    else p.late = clamp(s[11], 0, 0.3);
+    if (id === this.me || s[10] !== this.run.falls) return; // sent before the last fall: taking it would drop them in the Hush twice
     p.tgt = s; p.age = 0;
     Object.assign(p.b, { vx: s[3], vy: s[4], vz: s[5], ground: s[7] & 1 ? STUB : null, grip: s[7] & 2 ? { floor: !(s[7] & 8) } : null, reel: clamp(s[8], 0, 1), stam: s[9], taut: !!(s[7] & 4) });
   }
@@ -129,15 +133,17 @@ export class Game {
     this.net += dt;
     if (this.players.size > 1 && this.net > 1 / 30) {
       this.net = 0;
-      if (this.host) { const ps = {}; for (const [id, p] of this.players) ps[id] = id === this.me ? this.packMe() : p.tgt; this.send({ k: 'snap', t: round(R.t), tide: round(R.tide), rise: R.rise, pad: this.pad, ps }, true); }
+      if (this.host) { const ps = {}; for (const [id, p] of this.players) ps[id] = id === this.me ? this.packMe().with(11, 0) : p.tgt; this.send({ k: 'snap', t: round(R.t), tide: round(R.tide), rise: R.rise, pad: this.pad, ps }, true); }
       else this.send({ k: 'st', s: this.packMe() }, true);
     }
   }
   moveRemote(dt) {
     for (const p of this.players.values()) {
       if (!p.tgt) continue;
-      const s = p.tgt, b = p.b; p.age += dt; const a = b.grip ? 0 : Math.min(p.age, 0.15), k = 1 - Math.exp(-dt * 18);
-      const x = s[0] + s[3] * a, y = s[1] + s[4] * a, z = s[2] + s[5] * a;
+      const s = p.tgt, b = p.b; p.age += dt; b.late = (p.late || 0) + (this.host ? 0 : this.players.get(this.me).late || 0) + p.age;
+      // In a long fall, show them where they are by now: a late picture hangs above you and drags you up.
+      const long = b.ground || b.grip ? 0 : clamp((-s[4] - 14) / 6, 0, 1), a = b.grip ? 0 : Math.min(p.age, 0.15), k = 1 - Math.exp(-dt * 18);
+      const x = s[0] + s[3] * a, y = s[1] + s[4] * lerp(a, Math.min(b.late, 0.5) + 1 / 18, long), z = s[2] + s[5] * a;
       if (Math.hypot(x - b.x, y - b.y, z - b.z) > 6) { b.x = x; b.y = y; b.z = z; }
       else { b.x += (x - b.x) * k; b.y += (y - b.y) * k; b.z += (z - b.z) * k; }
       let d = (s[6] - b.yaw) % 6.2832; if (d > Math.PI) d -= 6.2832; if (d < -Math.PI) d += 6.2832; b.yaw += d * k;

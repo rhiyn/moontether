@@ -256,15 +256,23 @@ function pull(b, l, dt, M) {
   const far = (e, s) => { let j = e + s; while (j !== N - 1 - e && Math.hypot(p[j].x - p[e].x, p[j].y - p[e].y, p[j].z - p[e].z) < 0.45) j += s; return j; };
   const [ax, ay, az] = dir(0, far(0, 1)), [bx, by, bz] = dir(N - 1, far(N - 1, -1));
   const w = inv(b) / (inv(b) + inv(o) || 1);
-  const mine = b.vx * ax + b.vy * ay + b.vz * az, theirs = o.grip ? 0 : -(o.vx * bx + o.vy * by + o.vz * bz), rate = theirs - mine;
+  // When both ends are falling, only their speed towards each other counts. Measured against the ground instead,
+  // the upper one was never pulled down as hard as the lower one was pulled up, and the pair hung in the air, spinning.
+  const free = !b.ground && !o.ground && !o.grip, ovy = free ? Math.max(-36 * M.fall, o.vy - G_UP * (o.late || 0)) : o.vy; // a friend online has fallen faster since they last told us
+  const sx = free ? (b.vx + o.vx) / 2 : 0, sy = free ? (b.vy + ovy) / 2 : 0, sz = free ? (b.vz + o.vz) / 2 : 0;
+  const mine = (b.vx - sx) * ax + (b.vy - sy) * ay + (b.vz - sz) * az, theirs = o.grip ? 0 : -((o.vx - sx) * bx + (ovy - sy) * by + (o.vz - sz) * bz), rate = theirs - mine;
+  if (free) { // and reeling in must not wind them up like a skater pulling in their arms
+    const k = Math.min(5, 0.5 / (o.late || 0.01)) * dt, rx = b.vx - o.vx, rz = b.vz - o.vz, along = rx * ax + (b.vy - ovy) * ay + rz * az;
+    b.vx -= (rx - along * ax) * k; b.vz -= (rz - along * az) * k;
+  }
   let dv;
   if (M.elastic && C < L * 0.45) dv = (C * 42 + rate * 1.2) * dt * 2 * w;
-  else dv = (rate + Math.min(C * 10, HAUL)) * w;
+  else dv = (rate + Math.min(C * (free ? Math.min(10, 0.35 / (o.late || 0.01)) : 10), HAUL)) * w; // pulling hard at where a friend used to be makes both of you overshoot
   // A chain may stop you dead, but it can only drive you so fast. Online each side sees the other a moment
   // late, and without this limit two airborne players keep topping up each other's speed without end.
   dv = Math.min(dv, clamp(theirs, HAUL, DRIVE) - mine);
-  if (dv <= 0) return;
-  b.vx += ax * dv; b.vy += ay * dv; b.vz += az * dv;
+  if (dv > 0) { b.vx += ax * dv; b.vy += ay * dv; b.vz += az * dv; }
+  if (free) { const x = b.vx - o.vx, y = b.vy - ovy, z = b.vz - o.vz, v = Math.hypot(x, y, z), k = v > DRIVE ? (1 - DRIVE / v) / 2 : 0; b.vx -= x * k; b.vy -= y * k; b.vz -= z * k; }
 }
 
 // ---------- the player ----------
@@ -352,8 +360,8 @@ export function stepBody(b, inp, lvl, t, dt, M, links, cols) {
       if (dx * dx + dz * dz < v.r * v.r && b.y > v.y - 0.5 && b.y < v.y + v.h) { b.vy += (v.up - b.vy) * Math.min(1, 7 * dt); b.launch = true; b.ground = null; }
     }
     for (const l of links) pull(b, l, dt, M);
-    const v = taut ? Math.hypot(b.vx, b.vy, b.vz) : 0;
-    if (v > FAST) { const k = FAST / v; b.vx *= k; b.vy *= k; b.vz *= k; }
+    const v = taut ? Math.hypot(b.vx, Math.max(0, b.vy), b.vz) : 0; // falling is limited above, so a fast swing never slows a fall
+    if (v > FAST) { const k = FAST / v; b.vx *= k; b.vz *= k; if (b.vy > 0) b.vy *= k; }
   } else { b.vx = b.vy = b.vz = 0; for (const l of links) l.taut = l.band.len > l.max - 0.06; }
 
   b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
