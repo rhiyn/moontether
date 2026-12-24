@@ -4,12 +4,13 @@ import { View, STAR_NAMES, AZ } from './view.js';
 import { Net, cleanCode, VERSION } from './net.js';
 import { Audio } from './audio.js';
 import * as UI from './ui.js';
-import { save, store, feat, toast } from './ui.js';
+import { save, store, feat, toast, wish, rescue } from './ui.js';
 
 const canvas = document.getElementById('view'), params = new URLSearchParams(location.search);
 const audio = new Audio(save.vol);
 let view;
 try { view = new View(canvas); } catch (e) { console.error(e); UI.notice('This browser cannot draw the game', 'Moontether needs WebGL 2. Try the latest Chrome, Edge or Firefox, with hardware acceleration switched on.', () => location.reload()); throw e; }
+view.ex.saved = () => (state === 'title' ? save.strays.length : 0);
 view.onThunder = () => state === 'play' && audio.play('thunder');
 
 let game, net = null, state = 'title', paused = false, crew = [], opts = { mode: 'climb', tier: 0, drift: false }, tossed = 0, bot = null;
@@ -93,29 +94,40 @@ function setGame(host) {
   for (const p of net ? crew : [{ id: 0, ...me() }]) game.addPlayer(p.id, p.name, p.look);
 }
 function begin() { if (net) crew[0] = { id: 0, ...me() }; setGame(true); game.start({ ...opts, ...(opts.mode === 'daily' ? { seed: 'daily-' + UI.day(), tier: 2, drift: false } : {}), ...(params.get('seed') && { seed: params.get('seed') }) }); }
-let banked = 0;
-function bank() { const d = Math.max(0, (game.run?.dust || 0) - banked); banked = game.run?.dust || 0; save.dust += d; save.total += d; if (save.total >= 2000) feat('hoard'); store(); }
+let banked = 0, height = 0, passed = false;
+function bank() {
+  const R = game.run, d = Math.max(0, (R?.dust || 0) - banked); banked = R?.dust || 0; save.dust += d; save.total += d;
+  if (R) { wish('dust', d); wish('height', Math.max(0, R.top - height)); height = Math.max(height, R.top); if (!R.drift) save.bestTop = Math.max(save.bestTop, R.top); }
+  if (save.total >= 2000) feat('hoard'); store(); }
 
 function on(k, d) {
   const R = game.run;
   switch (k) {
-    case 'begin': state = 'play'; at = null; paused = clicked = view.hidePip = false; banked = R.dust; UI.hide(); UI.hud(true); view.begin(game); view.yaw = Math.atan2(game.level.biomes[Math.floor(R.at / 2)].cols[1]?.x || 1, game.level.biomes[Math.floor(R.at / 2)].cols[1]?.z || 0); lesson = save.seen ? 99 : 0; seenWorld = -1; lock(); if (params.has('bot')) import('../test/bot.js').then(m => (bot = new m.Bot(game.level))); break;
-    case 'body': audio.play(d); if (d === 'thud') { view.kick = 1; view.puff(game.b, 16, 4); } if (d === 'land') view.puff(game.b, 5, 1.6); if (d === 'jump') view.puff(game.b, 4, 1.3); break;
-    case 'mote': if (d.by === game.me || !game.solo) audio.play('mote'); if (R.dust >= 200) feat('rich'); break;
-    case 'shade': audio.play('shade'); save.shades++; if (R.slain >= 8) feat('slice'); if (save.shades >= 100) feat('hunter'); store(); break;
+    case 'begin': state = 'play'; at = null; paused = clicked = view.hidePip = false; banked = R.dust; height = R.top; passed = R.drift || save.bestTop < 12; view.best = passed ? 0 : save.bestTop; UI.hide(); UI.hud(true); view.begin(game); view.yaw = Math.atan2(game.level.biomes[Math.floor(R.at / 2)].cols[1]?.x || 1, game.level.biomes[Math.floor(R.at / 2)].cols[1]?.z || 0); lesson = save.seen ? 99 : 0; seenWorld = -1; lock(); if (params.has('bot')) import('../test/bot.js').then(m => (bot = new m.Bot(game.level))); break;
+    case 'body': audio.play(d); if (d === 'bounce') wish('bounce'); if (d === 'dash') { view.puff(game.b, 14, 5); view.kick = 0.5; } if (d === 'thud') { view.kick = 1; view.puff(game.b, 16, 4); } if (d === 'land') view.puff(game.b, 5, 1.6); if (d === 'jump') view.puff(game.b, 4, 1.3); break;
+    case 'mote': if (d.by === game.me || !game.solo) audio.play('mote'); if (R.dust >= 200) feat('rich'); if (d.id >= LOOT) wish('loot'); rolling(d.c); break;
+    case 'shade': audio.play('shade'); save.shades++; wish('shade'); rolling(d.c); if (R.slain >= 8) feat('slice'); if (save.shades >= 100) feat('hunter'); store(); break;
     case 'toss': audio.play('toss'); if (d.by === game.me) countToss(); break;
     case 'throw': audio.play('throw'); countToss(); break;
     case 'tossfar': UI.hint('Get close to a friend to toss them'); hintUntil = performance.now() + 1500; break;
-    case 'lantern': audio.play('lantern'); { const l = game.lantern(); if (!(d.id % 2)) { bank(); if (d.id >= 2) feat('first'); if (d.id >= 8) feat('half'); if (d.id >= 20) feat('deep'); if (game.players.size === 4) feat('four'); } else toast('Lantern lit. You will come back here if you fall.'); if (l) view.burst({ x: l.x, y: l.y + 2.4, z: l.z }, '#ffd27a', 30, 5); } break;
+    case 'lantern': audio.play('lantern'); { const l = game.lantern(); for (let i = 0; i < d.saved; i++) { rescue(); wish('stray'); } if (d.saved) audio.play('saved'); if (!(d.id % 2)) { bank(); wish('shrine'); wish('clean'); if (d.id >= 2) feat('first'); if (d.id >= 8) feat('half'); if (d.id >= 20) feat('deep'); if (game.players.size === 4) feat('four'); } else toast('Lantern lit. You will come back here if you fall.'); if (l) view.burst({ x: l.x, y: l.y + 2.4, z: l.z }, '#ffd27a', 30, 5); } break;
     case 'relic': audio.play('relic'); UI.announce(UI_RELIC(d.id)[0], UI_RELIC(d.id)[1]); view.burst({ x: game.b.x, y: game.b.y + 1.4, z: game.b.z }, '#ffd27a', 40, 6); break;
-    case 'fall': audio.play('fall'); view.fade = 1; view.kick = 0; if (!R.drift) toast(R.glow ? `The Hush took a glow. ${R.glow} left.` : 'No glow left. One more fall ends the climb.'); break;
+    case 'fall': audio.play('fall'); wish('clean', -9); view.fade = 1; view.kick = 0; if (d.breath !== undefined) toast('Second Breath: that fall was free.'); else if (!R.drift) toast(R.glow ? `The Hush took a glow. ${R.glow} left.` : 'No glow left. One more fall ends the climb.'); break;
     case 'hurt': audio.play('hurt'); view.kick = 1; toast('A shade stole your grip. Slice it with the chain.'); break;
     case 'over': finish(d); break;
-    case 'recall': case 'stick': case 'circuit': case 'crumble': case 'say': audio.play(k); break;
+    case 'stray': audio.play('stray'); { const s = game.level.biomes[d.id].stray; view.burst({ x: s.x, y: s.y + 0.9, z: s.z }, UI.STRAY_COLORS[d.id % 6], 24, 4); } toast('A lost star is following. Get it to the next lantern.'); break;
+    case 'sky': audio.play(d.s.kind === 'surge' ? 'surge' : 'sky'); UI.announce(...SKIES[d.s.kind]); break;
+    case 'comet': audio.play('comet'); feat('comet'); wish('comet'); rolling(d.c); toast(`${d.by === game.me ? 'You' : game.players.get(d.by)?.name || 'A friend'} caught the comet. +${d.n} stardust`); view.caught(game); break;
+    case 'meteor': { const far = Math.hypot(d.x - game.b.x, d.y - game.b.y, d.z - game.b.z); view.burst({ x: d.x, y: d.y + 0.3, z: d.z }, '#ffb36b', 26, 7); if (far < 22) { audio.play('meteor'); view.kick = Math.max(view.kick, 0.7 - far / 40); } break; }
+    case 'knock': audio.play('hurt'); view.kick = 1; toast('A falling star hit you. Keep clear of the rings.'); break;
+    case 'circuit': wish('bridge'); audio.play(k); break;
+    case 'recall': case 'stick': case 'crumble': case 'say': audio.play(k); break;
   }
 }
 const UI_RELIC = id => RELICS[id];
-const countToss = () => { if (++save.tosses >= 100) feat('toss'); };
+const SKIES = { meteors: ['Falling stars', 'Keep clear of the rings. Each one leaves stardust.'], comet: ['A golden comet', 'Touch it, or whip it with the chain.'], surge: ['The Hush is surging', 'Climb!'] };
+const rolling = c => { wish('streak', c, true); if (c >= 30) feat('roll'); };
+const countToss = () => { wish('toss'); if (++save.tosses >= 100) feat('toss'); };
 function finish(d) {
   const R = game.run, score = game.score(), daily = R.mode === 'daily', box = daily ? save.best.daily : save.best, key = daily ? UI.day() : R.mode, prev = box[key] || 0; bank();
   let unlocked = false; audio.play(d.win ? 'win' : 'lose');
@@ -124,7 +136,7 @@ function finish(d) {
     if (d.win) { feat('moon'); if (R.t < 900) feat('fast'); if (game.players.size > 1) feat('pair'); if (!R.falls) feat('steady'); for (const [t, f] of [[3, 't3'], [6, 't6'], [9, 't9']]) if (R.tier >= t) feat(f); if (R.tier === save.tier && save.tier < 9) { save.tier++; unlocked = true; } }
   }
   store();
-  const r = { win: d.win, score, best: Math.max(prev, score), record: score > prev, practice: R.drift, top: Math.round(R.top), time: R.t, dust: R.dust, slain: R.slain, falls: R.falls, relics: R.relics, unlocked, share: daily };
+  const r = { win: d.win, score, best: Math.max(prev, score), record: score > prev, practice: R.drift, top: Math.round(R.top), time: R.t, dust: R.dust, slain: R.slain, falls: R.falls, streak: R.bestCombo, saved: R.saved.length, relics: R.relics, unlocked, share: daily };
   setTimeout(() => { if (game.run !== R) return; unlock(); UI.hud(false); UI.over(r, { again: game.host ? () => begin() : null, leave, share: () => copy(`Moontether, ${UI.day()}\n${d.win ? 'Reached the moon' : `Climbed ${r.top} m`} in ${UI.clock(R.t)}\nScore ${score.toLocaleString()}\n${location.origin}${location.pathname}`, 'Result copied') }); }, d.win ? 2600 : 900);
 }
 
@@ -149,7 +161,7 @@ function teach(dt, i) {
 }
 
 // ---------- input ----------
-const keys = new Set(), mouse = { l: false, r: false }; let press = false, pausedAt = 0, clicked = false, throwBy = 0; // a throw asked for a moment before landing still happens
+const keys = new Set(), mouse = { l: false, r: false }; let press = false, dash = false, pausedAt = 0, clicked = false, throwBy = 0; // a throw asked for a moment before landing still happens
 const lock = again => { // Chrome refuses for about a second after Esc, so ask once more
   const no = () => again !== true && setTimeout(() => state === 'play' && !paused && !game.run.over && !document.pointerLockElement && lock(true), 1400);
   try { canvas.requestPointerLock?.()?.catch?.(no); } catch { no(); }
@@ -167,7 +179,7 @@ addEventListener('keydown', e => {
   if (state === 'play' && !paused && !game.run.over) {
     if (e.code === 'Escape') return pause(); if (e.ctrlKey || e.metaKey) return;
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
-    if (!e.repeat) { if (e.code === 'Space') press = true; if (e.code === 'KeyE' || e.code === 'KeyQ') { if (game.solo && game.pip.st !== 'stuck' && game.pip.st !== 'fly') throwBy = performance.now() + 350; else tossed = 1; } if (/^Digit[1-4]$/.test(e.code)) game.ask({ k: 'say', i: +e.code[5] - 1 }); } keys.add(e.code);
+    if (!e.repeat) { if (e.code === 'Space') press = true; if (e.code === 'KeyF') dash = true; if (e.code === 'KeyE' || e.code === 'KeyQ') { if (game.solo && game.pip.st !== 'stuck' && game.pip.st !== 'fly') throwBy = performance.now() + 350; else tossed = 1; } if (/^Digit[1-4]$/.test(e.code)) game.ask({ k: 'say', i: +e.code[5] - 1 }); } keys.add(e.code);
   } else if (e.code === 'Escape' && paused && performance.now() - pausedAt > 300) resume(); // some browsers send the Esc that freed the mouse as well
 });
 addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', () => { at = null; keys.clear(); mouse.l = mouse.r = false; });
@@ -183,7 +195,7 @@ function read(dt) {
   if (game.solo && performance.now() < throwBy && game.pip.charge) { throwBy = 0; tossed = 1; }
   if (at && !document.pointerLockElement) look(edge(at[0], innerWidth) * 2.6 * dt, edge(at[1], innerHeight) * 1.3 * dt);
   const on = c => keys.has(c), f = (on('KeyW') || on('ArrowUp')) - (on('KeyS') || on('ArrowDown')), s = (on('KeyD') || on('ArrowRight')) - (on('KeyA') || on('ArrowLeft')), l = Math.hypot(f, s) || 1, sy = Math.sin(view.yaw), cy = Math.cos(view.yaw);
-  const i = { x: (sy * f - cy * s) / l, z: (cy * f + sy * s) / l, jump: on('Space'), press, grip: mouse.r || on('ShiftLeft') || on('ShiftRight'), reel: mouse.l, toss: !!tossed, aim: view.aim || { x: 0, y: 1, z: 0 } }; press = false; tossed = 0; return i;
+  const i = { x: (sy * f - cy * s) / l, z: (cy * f + sy * s) / l, jump: on('Space'), press, grip: mouse.r || on('ShiftLeft') || on('ShiftRight'), reel: mouse.l, toss: !!tossed, dash, aim: view.aim || { x: 0, y: 1, z: 0 } }; press = dash = false; tossed = 0; return i;
 }
 function drive(dt) { // ?bot plays by itself, for testing
   const w = game.worldAt(game.b.y), b = game.b; bot.lvl = game.level; let i = { x: 0, z: 0 };
@@ -202,7 +214,7 @@ function advance(now) {
 function frame(now) { requestAnimationFrame(frame); if (!window.mt?.hold) draw(now); }
 function draw(now) {
   const dt = advance(now);
-  if (state === 'play') { const w = game.worldAt(game.b.y); if (w.idx !== seenWorld && game.b.ground) { seenWorld = w.idx; UI.worldTitle(w); audio.world = w.kind; } audio.wind(Math.min(0.28, Math.max(0, Math.hypot(game.b.vx, game.b.vy, game.b.vz) - 9) * 0.014) + (game.mods().wind ? 0.09 : 0)); if (!game.run.over && !paused) UI.drawHud(game, view, now); }
+  if (state === 'play') { const w = game.worldAt(game.b.y); if (!passed && game.b.y > save.bestTop && game.b.ground) { passed = true; view.best = 0; toast('Higher than you have ever been'); audio.play('saved'); view.burst({ x: game.b.x, y: game.b.y + 1.4, z: game.b.z }, '#ffd27a', 30, 5); } if (w.idx !== seenWorld && game.b.ground) { seenWorld = w.idx; UI.worldTitle(w); audio.world = w.kind; } audio.wind(Math.min(0.28, Math.max(0, Math.hypot(game.b.vx, game.b.vy, game.b.vz) - 9) * 0.014) + (game.mods().wind ? 0.09 : 0)); if (!game.run.over && !paused) UI.drawHud(game, view, now); }
   else { game.run.t += dt; game.level.pose(game.run.t, -99, 999); audio.wind(0); }
   view.frame(game, Math.min(dt, 0.05), state === 'play' ? null : shot); view.pace(dt * 1000);
 }
@@ -211,7 +223,7 @@ const beat = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessa
 beat.onmessage = () => { const now = performance.now(); if (state === 'play' && net && now - last > 100 && !window.mt?.hold) advance(now); };
 addEventListener('beforeunload', () => { if (state === 'play') bank(); net?.close(); });
 
-import { RELICS } from './core.js';
+import { RELICS, LOOT } from './core.js';
 backdrop(); titleScreen(); requestAnimationFrame(frame);
 const invite = cleanCode(location.hash.slice(1)); if (invite.length === 5) joinScreen(invite);
 addEventListener('hashchange', () => { const c = cleanCode(location.hash.slice(1)); if (c.length === 5 && state === 'title' && !net) joinScreen(c); }); // a new invite pasted into an open tab

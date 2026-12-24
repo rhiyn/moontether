@@ -5,12 +5,14 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { TAU, clamp, lerp, rng, hash, solid, sphere, contact, shadeAt, PHASE, MID, RELICS } from './core.js';
+import { TAU, clamp, lerp, rng, hash, solid, sphere, contact, shadeAt, PHASE, MID, RELICS, surging, cometAt } from './core.js';
+import { Extras, TRAILS } from './extras.js';
 import * as A from './art.js';
 
+export { TRAILS };
 export const COLORS = ['#74c4ff', '#ffc04a', '#ff7d92', '#7ff0b4'];
 export const STAR_NAMES = ['Vega', 'Altair', 'Mira', 'Lyra'];
-export const HATS = { none: ['No hat', 0], sprout: ['Sprout', 0], cone: ['Party cone', 60], crown: ['Crown', 150], horns: ['Little horns', 120], halo: ['Halo', 220], shroom: ['Mushroom', 180], prop: ['Propeller', 260], top: ['Top hat', 320], orbit: ['Saturn ring', 450] };
+export const HATS = { none: ['No hat', 0], sprout: ['Sprout', 0], cone: ['Party cone', 60], crown: ['Crown', 150], horns: ['Little horns', 120], halo: ['Halo', 220], shroom: ['Mushroom', 180], prop: ['Propeller', 260], top: ['Top hat', 320], flower: ['Flower', 90], cat: ['Cat ears', 140], wizard: ['Wizard hat', 380], orbit: ['Saturn ring', 450] };
 export const CHAINS = { iron: ['Iron', 0, '#b9c4d6', 0.12], star: ['Starlight', 0, '#bfe4ff', 1.5], gold: ['Gold', 120, '#ffc552', 0.35], vine: ['Vine', 100, '#7fd06a', 0.15], candy: ['Candy cane', 160, '#ff5d6e', 0.3, '#fff3ee'], ember: ['Ember', 240, '#ff7a35', 1.6], mint: ['Aurora', 300, '#6bffd0', 1.4, '#c79bff'], bone: ['Old bone', 90, '#efe3c8', 0.1] };
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -25,16 +27,21 @@ export class View {
     this.sun.shadow.mapSize.set(2048, 2048); Object.assign(this.sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 150 }); this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.04;
     this.sky = A.makeSky(); this.sea = A.makeSea(); this.moon = A.makeMoon(); this.tide = A.makeTide(); this.world = new THREE.Group();
     this.scene.add(this.hemi, this.sun, this.sun.target, this.sky, this.sea, this.moon, this.tide, this.world);
-    this.fx = new Sparks(this.scene); this.air = new Air(this.scene);
+    this.fx = new Sparks(this.scene); this.air = new Air(this.scene); this.best = 0; this.ex = new Extras(this);
     this.whales = [0, 1, 2].map(i => { const w = A.makeWhale(); w.scale.setScalar([15, 24, 19][i]); w.userData = { r: [46, 74, 62][i], w: [0.05, -0.032, 0.04][i], ph: i * 2.2 }; this.scene.add(w); return w; });
     this.built = new Map(); this.jobs = []; this.actors = new Map(); this.ropes = new Map();
     this.yaw = 0; this.pitch = -0.18; this.look = V(0, 1.6, 0); this.dist = 7; this.kick = 0; this.fade = 0; this.t = 0; this.flash = 0; this.nextBolt = 5; this.dark = 0; this.env = {};
     const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
     this.comp = new EffectComposer(r, rt); this.comp.addPass(new RenderPass(this.scene, this.cam));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.42, 0.6, 1.15); this.comp.addPass(this.bloom); this.comp.addPass(new OutputPass());
-    this.grade = new ShaderPass({ uniforms: { tDiffuse: { value: null }, uFade: { value: 0 }, uVig: { value: 0.32 }, uTint: { value: new THREE.Color('#0a0420') } },
+    this.grade = new ShaderPass({ uniforms: { tDiffuse: { value: null }, uFade: { value: 0 }, uVig: { value: 0.32 }, uTint: { value: new THREE.Color('#0a0420') }, uRay: { value: V(0, 0, 0) }, uRayCol: { value: new THREE.Color() }, uRush: { value: 0 }, uTime: { value: 0 } },
       vertexShader: 'varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}',
-      fragmentShader: 'uniform sampler2D tDiffuse;uniform float uFade,uVig;uniform vec3 uTint;varying vec2 u;void main(){vec3 c=texture2D(tDiffuse,u).rgb;vec2 p=u-.5;c*=1.-dot(p,p)*uVig*1.6;float l=dot(c,vec3(.3,.6,.1));c=mix(vec3(l),c,1.08);gl_FragColor=vec4(mix(c,uTint,uFade),1.);}' });
+      fragmentShader: `uniform sampler2D tDiffuse;uniform float uFade,uVig,uRush,uTime;uniform vec3 uTint,uRay,uRayCol;varying vec2 u;
+float hs(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
+void main(){vec3 c=texture2D(tDiffuse,u).rgb;
+if(uRay.z>.01){vec2 d=(uRay.xy-u)*.055,q=u+d*hs(gl_FragCoord.xy);float w=1.,g=0.;for(int i=0;i<14;i++){float l=dot(texture2D(tDiffuse,q).rgb,vec3(.3,.5,.2));g+=smoothstep(.62,1.,l)*w;w*=.93;q+=d;}c+=uRayCol*g*uRay.z*(1.-c);}
+if(uRush>.01){vec2 d=u-.5;float a=atan(d.y,d.x)*26.,n=hs(vec2(floor(a),floor(uTime*24.))),e=abs(fract(a)-.5);c+=vec3(.8,.9,1.)*step(.8,n)*smoothstep(.22,.0,e)*smoothstep(.3,.62,length(d))*uRush;}
+vec2 p=u-.5;c*=1.-dot(p,p)*uVig*1.6;float l=dot(c,vec3(.3,.6,.1));c=mix(vec3(l),c,1.08);gl_FragColor=vec4(mix(c,uTint,uFade),1.);}` });
     this.comp.addPass(this.grade);
     this.q = Math.min(devicePixelRatio || 1, 1.5); this.slow = 0; this.size();
     addEventListener('resize', () => this.size());
@@ -45,7 +52,7 @@ export class View {
 
   // ---------- building ----------
   begin(game) {
-    this.jobs.length = 0;
+    this.jobs.length = 0; this.ex.begin();
     this.world.traverse(o => { if (o.geometry && !o.userData.keep) o.geometry.dispose(); }); this.world.clear(); this.built.clear();
     for (const o of this.ropes.values()) this.scene.remove(o.mesh); this.ropes.clear();
     this.sync(game); while (this.jobs.length) this.work(1e9);
@@ -103,8 +110,16 @@ export class View {
     }
     this.tide.visible = R.rise || R.tide > -17; this.tide.position.y = lerp(this.tide.position.y, R.tide, Math.abs(this.tide.position.y - R.tide) > 8 ? 1 : 1 - Math.exp(-dt * 6)); if (R.drift || menu) this.tide.visible = false;
     if (this.tide.visible && me && me.y - R.tide < 22 && Math.random() < 0.5) { const a = Math.random() * TAU, d = 5 + Math.random() * 14; this.fx.add(Math.cos(a) * d, R.tide, Math.sin(a) * d, 0, 1.5 + Math.random() * 2.5, 0, '#8d4dff', 0.16, 1.6, -0.6); }
-    this.fx.step(dt); this.fade = Math.max(0, this.fade - dt * 1.5); this.grade.uniforms.uFade.value = this.fade * this.fade; this.kick = Math.max(0, this.kick - dt * 3);
+    this.ex.step(game, dt, menu, this.wet ? 0 : (this.zone.kind || 1), this.zone); this.fx.step(dt); this.lens(game, dt, menu); this.fade = Math.max(0, this.fade - dt * 1.5); this.grade.uniforms.uFade.value = this.fade * this.fade; this.kick = Math.max(0, this.kick - dt * 3);
     this.comp.render(dt);
+  }
+  caught(game) { const p = cometAt(game.run.sky, game.run.t, {}); this.burst(p, '#ffd27a', 70, 11, 0.24); }
+  // Light shafts from the sun or moon, and streaks at the edge of the screen when you move fast.
+  lens(game, dt, menu) {
+    const u = this.grade.uniforms, p = V(0, 0, 0), night = A.U.uStars.value > 0.6; if (night) p.copy(this.moon.position); else p.copy(this.cam.position).addScaledVector(A.U.uSunDir.value, 500); p.project(this.cam);
+    const off = Math.max(Math.abs(p.x), Math.abs(p.y)), storm = this.zone.kind === 3 && !night, k = this.q < 0.8 || storm || this.wet || p.z > 1 ? 0 : clamp(1.7 - off, 0, 1) * (1 - this.dark) * 0.05;
+    u.uRay.value.set(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5, lerp(u.uRay.value.z, k, 1 - Math.exp(-dt * 4))); u.uRayCol.value.copy(night ? this.moonCol ||= new THREE.Color('#9fc4ff') : this.sun.color);
+    u.uTime.value = this.t; const b = game.b, v = b && !menu ? Math.hypot(b.vx, b.vy, b.vz) : 0; u.uRush.value = lerp(u.uRush.value, clamp((v - 15) / 16, 0, 1) * 0.22, 1 - Math.exp(-dt * 6));
   }
   life(o, game, dt, me) {
     const R = game.run, t = R.t, M = game.mods();
@@ -126,7 +141,7 @@ export class View {
   weather(game, dt, menu) {
     const y = this.cam.position.y, B = game.level.biomes, e = this.env, U = A.U;
     let i = 0; while (i < B.length - 1 && y > B[i + 1].y0) i++;
-    const b = B[i], sea = B.filter(q => q.kind === 0).map(q => (q.y1 ?? 46) - 5.5).sort((p, q) => Math.abs(p - y) - Math.abs(q - y))[0] ?? -1e4;
+    const b = this.zone = B[i], sea = B.filter(q => q.kind === 0).map(q => (q.y1 ?? 46) - 5.5).sort((p, q) => Math.abs(p - y) - Math.abs(q - y))[0] ?? -1e4;
     let a = A.PAL[b.kind], z = a, k = 0;
     if (b.kind === 0) { if (y > sea) a = z = A.PAL[1]; }
     else { const up = B[i + 1], top = b.y1 ?? 1e9; if (up && y > top - 9) { z = A.PAL[up.kind === 0 ? b.kind : up.kind]; k = smooth(top - 9, top + 9, y); } const dn = B[i - 1]; if (dn && dn.kind !== 0 && y < b.y0 + 9) { a = A.PAL[dn.kind]; z = A.PAL[b.kind]; k = smooth(b.y0 - 9, b.y0 + 9, y); } }
@@ -135,7 +150,7 @@ export class View {
     const dim = 1 - this.dark * 0.82, mix = (u, n) => u.copy(a[n]).lerp(z[n], k);
     mix(U.uZen.value, 'zen').multiplyScalar(dim); mix(U.uHor.value, 'hor').multiplyScalar(dim); mix(U.uNad.value, 'nad').multiplyScalar(dim); U.uHor.value.lerp(e.g ||= new THREE.Color('#ffb950'), this.gold * 0.45);
     U.uSunDir.value.copy(a.dirV).lerp(z.dirV, k).normalize(); mix(U.uSunCol.value, 'sun'); this.sun.color.copy(U.uSunCol.value); U.uSunCol.value.multiplyScalar(lerp(a.sunI, z.sunI, k) * 0.32 * dim);
-    U.uFog.value = lerp(a.fog, z.fog, k) * (menu ? 0.8 : 1); U.uStars.value = Math.max(lerp(a.stars, z.stars, k), this.dark * 0.8); U.uAur.value = lerp(a.aur, z.aur, k); U.uSea.value = sea;
+    U.uFog.value = lerp(a.fog, z.fog, k) * (menu ? 0.8 : 1); U.uStars.value = Math.max(lerp(a.stars, z.stars, k), this.dark * 0.8); U.uAur.value = lerp(a.aur, z.aur, k); U.uSea.value = sea; U.uRage.value = lerp(U.uRage.value, !menu && surging(game.run.sky, game.run.t) ? 1 : 0, 1 - Math.exp(-dt * 2));
     this.sun.intensity = lerp(a.sunI, z.sunI, k) * (1 - this.dark * 0.85); mix(this.hemi.color, 'amb'); mix(this.hemi.groundColor, 'gnd'); this.hemi.intensity = lerp(a.hemi, z.hemi, k) * (1 - this.dark * 0.7) + this.flash * 1.2;
     const f = menu ? V(0, y, 0) : this.look, s = this.sun.target.position.set(Math.round(f.x), Math.round(f.y), Math.round(f.z)); this.sun.position.copy(s).addScaledVector(U.uSunDir.value, 75);
     // lightning
@@ -180,7 +195,7 @@ export class View {
     const want = new Map(); const t = game.run.t, M = game.mods();
     if (this.pip.visible) want.set('pip', [game.b, pip, pip.st === 'stuck' ? pip.len * (1 - 0.82 * game.b.reel) : pip.st === 'fly' ? 0 : 1.9]); else for (let i = 1; i < ids.length; i++) { const p = game.players.get(ids[i - 1]).b, q = game.players.get(ids[i]).b; want.set(ids[i - 1] + '-' + ids[i], [p, q, M.chain * (1 - 0.82 * Math.max(p.reel, q.reel))]); }
     for (const [k, o] of this.ropes) if (!want.has(k)) { this.scene.remove(o.mesh); this.ropes.delete(k); }
-    for (const [k, [p, q, len]] of want) { const style = game.players.get(k === 'pip' ? game.me : +k.split('-')[0])?.look?.chain || 'iron'; let o = this.ropes.get(k); if (!o || o.style !== style) { if (o) this.scene.remove(o.mesh); o = new Rope(style); this.ropes.set(k, o); this.scene.add(o.mesh); } o.step(dt, p, q, len, game.level, t); }
+    for (const [k, [p, q, len]] of want) { const style = game.players.get(k === 'pip' ? game.me : +k.split('-')[0])?.look?.chain || 'iron'; let o = this.ropes.get(k); if (!o || o.style !== style) { if (o) this.scene.remove(o.mesh); o = new Rope(style); this.ropes.set(k, o); this.scene.add(o.mesh); } o.step(dt, p, q, len, game.level, t); const m = o.mesh.material; m.emissiveIntensity = lerp(m.emissiveIntensity, o.glow + (o.glow < 1 && (p.taut || q.taut) ? 0.3 + 0.35 * Math.max(p.reel || 0, q.reel || 0) : 0), 1 - Math.exp(-dt * 9)); }
   }
   burst(p, col, n = 14, v = 4, size = 0.16) { for (let i = 0; i < n; i++) { const a = Math.random() * TAU, u = Math.random() * 2 - 1, s = Math.sqrt(1 - u * u) * v * (0.4 + Math.random() * 0.6); this.fx.add(p.x, p.y, p.z, Math.cos(a) * s, u * v * 0.7 + 1, Math.sin(a) * s, col, size, 0.5 + Math.random() * 0.5, 5); } }
   puff(b, n = 8, v = 2.4) { for (let i = 0; i < n; i++) { const a = i / n * TAU; this.fx.add(b.x + Math.cos(a) * 0.3, b.y + 0.08, b.z + Math.sin(a) * 0.3, Math.cos(a) * v, 0.7, Math.sin(a) * v, '#cfd8e8', 0.17, 0.42, 0); } }
@@ -219,6 +234,9 @@ function hat(h, k, color, add, star) {
   if (k === 'shroom') { add(h, new THREE.SphereGeometry(1, 24, 10, 0, TAU, 0, Math.PI / 2), std('#ff6f7d'), [0, 0.19, 0], [0.4, 0.3, 0.4]); for (let i = 0; i < 6; i++) add(h, orb, std('#fff4e6'), [Math.cos(i * 1.05) * 0.27, 0.39, Math.sin(i * 1.05) * 0.27], [0.055, 0.03, 0.055]); up(0.75); }
   if (k === 'prop') { add(h, new THREE.SphereGeometry(1, 20, 8, 0, TAU, 0, Math.PI / 2), std(color), [0, 0.14, 0], [0.31, 0.22, 0.31]); const q = new THREE.Group(); q.position.y = 0.44; for (const s of [-1, 1]) add(q, orb, std('#ffcf5e'), [s * 0.16, 0, 0], [0.16, 0.015, 0.045]); h.add(q); h.userData.spin = q; up(0.72); }
   if (k === 'top') { const d = std('#232a45'); add(h, A.cyl(0.3, 0.3, 0.03, 26), d, [0, 0.26, 0]); add(h, A.cyl(0.2, 0.18, 0.34, 26), d, [0, 0.44, 0]); add(h, A.cyl(0.2, 0.19, 0.07, 26), std(color), [0, 0.32, 0], [1.02, 1, 1.02]); up(0.85); }
+  if (k === 'flower') { add(h, A.cyl(0.018, 0.022, 0.16, 6), std('#5fae57'), [0.06, 0.34, 0]); for (let i = 0; i < 6; i++) add(h, orb, std('#ff9ac0'), [0.06 + Math.cos(i * 1.047) * 0.085, 0.45, Math.sin(i * 1.047) * 0.085], [0.062, 0.025, 0.062]); add(h, orb, gold, [0.06, 0.465, 0], [0.05, 0.035, 0.05]); up(0.74); }
+  if (k === 'cat') for (const s of [-1, 1]) { const q = add(h, new THREE.ConeGeometry(0.1, 0.2, 4), std(color), [s * 0.18, 0.31, 0]); q.rotation.set(0, Math.PI / 4, -s * 0.35, 'ZYX'); const i = add(h, new THREE.ConeGeometry(0.055, 0.12, 4), std('#ffb7cf'), [s * 0.175, 0.3, 0.045]); i.rotation.set(0, Math.PI / 4, -s * 0.35, 'ZYX'); }
+  if (k === 'wizard') { const d = std('#4b3fa0'); add(h, A.cyl(0.42, 0.42, 0.025, 28), d, [0, 0.24, 0]); add(h, new THREE.ConeGeometry(0.23, 0.5, 22), d, [0, 0.49, 0]).rotation.z = -0.12; add(h, A.cyl(0.235, 0.24, 0.06, 24), gold, [0, 0.275, 0]); up(1.0); }
   if (k === 'orbit') { const q = add(h, new THREE.TorusGeometry(0.46, 0.045, 6, 48), std('#ffd9a0', { emissive: '#ffb45e', emissiveIntensity: 0.5 }), [0, 0.08, 0], [1, 1, 0.3]); q.rotation.x = Math.PI / 2 - 0.35; }
 }
 function pose(a, b, t, dt, game, view) {
@@ -263,7 +281,7 @@ class Rope {
   constructor(style) {
     const [, , col, glow, alt] = CHAINS[style] || CHAINS.iron; this.style = style; this.n = 22; this.p = Array.from({ length: this.n }, () => V(0, 0, 0)); this.o = this.p.map(q => q.clone()); this.fresh = true;
     const g = new THREE.TorusGeometry(0.088, 0.03, 7, 14); g.scale(1, 1.45, 1); this.max = 84; this.mesh = new THREE.InstancedMesh(g, std('#ffffff', { metalness: glow > 1 ? 0 : 0.75, roughness: 0.32 }), this.max);
-    const m = this.mesh; m.material.emissive = new THREE.Color(col); m.material.emissiveIntensity = glow; for (let i = 0; i < this.max; i++) m.setColorAt(i, new THREE.Color(alt && i % 4 < 2 ? alt : col)); m.castShadow = true; m.frustumCulled = false; this.obj = new THREE.Object3D(); this.cols = [];
+    const m = this.mesh; m.material.emissive = new THREE.Color(col); m.material.emissiveIntensity = this.glow = glow; for (let i = 0; i < this.max; i++) m.setColorAt(i, new THREE.Color(alt && i % 4 < 2 ? alt : col)); m.castShadow = true; m.frustumCulled = false; this.obj = new THREE.Object3D(); this.cols = [];
   }
   step(dt, a, b, len, level, t) {
     const p = this.p, n = this.n, h = Math.min(dt, 1 / 30), A0 = V(a.x, a.y + 0.5, a.z), B0 = V(b.x, b.y + (b.st ? MID : 0.5), b.z), d = A0.distanceTo(B0);

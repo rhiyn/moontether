@@ -67,6 +67,13 @@ export class Audio {
       case 'win': ding([60, 64, 67, 72, 76, 79, 84, 88], 0.13, 0.17, 3); break;
       case 'lose': ding([64, 60, 57, 52], 0.24, 0.15, 2.2); break;
       case 'thunder': H(t + 0.25, 2.6, 0.5, 130, 0.4, 50, 'lowpass'); break;
+      case 'dash': H(t, 0.28, 0.34, 500, 1.1, 3600); T('sine', 240, t, 0.22, 0.12, { to: 980 }); break;
+      case 'stray': ding([79, 83, 86, 91], 0.06, 0.1, 0.7); break;
+      case 'saved': ding([72, 76, 79, 84, 88], 0.09, 0.13, 1.6); break;
+      case 'sky': ding([84, 79, 88, 83], 0.16, 0.07, 2.4); break;
+      case 'surge': T('sawtooth', 55, t, 2.4, 0.22, { to: 98, cut: 420, a: 0.7 }); H(t, 2.6, 0.26, 120, 0.5, 520); break;
+      case 'comet': ding([76, 81, 88, 93, 100], 0.05, 0.14, 1.4); H(t, 0.6, 0.16, 1800, 0.8, 6000); break;
+      case 'meteor': T('sine', 150, t, 0.5, 0.36, { to: 36 }); H(t, 0.6, 0.34, 420, 0.6, 90); break;
       case 'ui': T('sine', 720, t, 0.07, 0.06, { to: 900 }); break;
       case 'say': T('sine', 620, t, 0.09, 0.09, { to: 900 }); T('sine', 900, t + 0.08, 0.1, 0.08); break;
     }

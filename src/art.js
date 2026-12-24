@@ -22,7 +22,7 @@ export const PAL = [
 // ---------- shared shading ----------
 export const U = {
   uTime: { value: 0 }, uZen: { value: C('#000') }, uHor: { value: C('#000') }, uNad: { value: C('#000') }, uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: C('#fff') },
-  uFog: { value: 0.01 }, uSea: { value: -1e4 }, uStars: { value: 0 }, uAur: { value: 0 }, uFlash: { value: 0 },
+  uFog: { value: 0.01 }, uSea: { value: -1e4 }, uStars: { value: 0 }, uAur: { value: 0 }, uFlash: { value: 0 }, uRage: { value: 0 },
 };
 export const NOISE = `
 float h31(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
@@ -113,6 +113,26 @@ export const starGeo = star(0.3, 0.17, 0.09);
 // ---------- platforms ----------
 // Returns { w: [...world geometry], g: [...glowing geometry] } centred on the collider.
 export function dress(c, kind, r) {
+  const d = dressed(c, kind, r);
+  if (['slab', 'disc', 'dais'].includes(c.look) && !c.ice && !c.hold && !c.mv) grow(c, kind, r, d);
+  return d;
+}
+// Leaves take their light from above, like the ground they grow on. Otherwise low sun turns them black.
+const lit = g => { const n = g.attributes.normal; for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0); return g; };
+// Small plants, shells and clutter round the rim, where they never hide a landing.
+function grow(c, kind, r, { w, g }) {
+  const P = PAL[kind], y = c.hy, R = (a, b) => a + (b - a) * r(), round = c.t === 'c', n = Math.round((round ? c.r : (c.hx + c.hz) / 2) * 3.4);
+  for (let i = 0; i < n; i++) {
+    const a = r() * TAU, e = R(0.72, 0.95); let x = Math.cos(a), z = Math.sin(a); if (round) { x *= c.r * e; z *= c.r * e; } else { const k = Math.max(Math.abs(x), Math.abs(z)); x *= c.hx * e / k; z *= c.hz * e / k; }
+    const q = r(), blade = (col, h, m = 4) => { for (let j = 0; j < m; j++) w.push(lit(bake(cone(3), col, { at: [x + R(-0.12, 0.12), y + h / 2, z + R(-0.12, 0.12)], size: [0.035, h * R(0.7, 1.1), 0.035], rot: [R(-0.35, 0.35), r() * 3, R(-0.35, 0.35)] }))); };
+    if (kind === 0) { if (q < 0.55) blade('#3fbf95', R(0.3, 0.6)); else if (q < 0.8) w.push(bake(star(0.17, 0.07, 0.03), P.accent[i % 4], { at: [x, y + 0.03, z], rot: [-Math.PI / 2, 0, r() * 3] })); else w.push(bake(ball(1), '#f6ead2', { at: [x, y + 0.04, z], size: [0.12, 0.08, 0.1] })); }
+    else if (kind === 1) { blade(r() < 0.5 ? '#9ccb62' : '#7fb556', R(0.22, 0.42), 5); if (q < 0.4) { const h = R(0.35, 0.55); w.push(bake(cyl(0.012, 0.015, 1, 4), '#6f9e4c', { at: [x, y + h / 2, z], size: [1, h, 1] })); for (let j = 0; j < 5; j++) w.push(bake(ball(1), P.accent[i % 4], { at: [x + Math.cos(j * 1.257) * 0.06, y + h, z + Math.sin(j * 1.257) * 0.06], size: [0.05, 0.022, 0.05] })); g.push(bake(ball(1), P.glow, { at: [x, y + h + 0.02, z], size: [0.03, 0.03, 0.03], k: 1.2 })); } }
+    else if (kind === 2) { if (q < 0.5) blade('#e0b45a', R(0.25, 0.5)); else if (q < 0.85) w.push(bake(rock(1, 1 + i % 6), P.body, { to: P.dark, at: [x, y + 0.06, z], size: [R(0.08, 0.2), 0.16, R(0.08, 0.2)], rot: [Math.PI, r() * 3, 0], flat: true })); else w.push(bake(cyl(0.7, 1, 1, 10), P.accent[i % 4], { to: P.dark, at: [x, y + 0.13, z], size: [0.12, 0.26, 0.12] })); }
+    else if (kind === 3) { if (q < 0.7) w.push(bake(cyl(1, 1, 1, 6), P.accent[1 + i % 2], { at: [x, y + 0.03, z], size: [0.07, 0.07, 0.07] })); else if (q < 0.85) { w.push(bake(cyl(0.03, 0.04, 1, 6), P.dark, { at: [x, y + 0.17, z], size: [1, 0.34, 1] })); g.push(bake(ball(1), P.glow, { at: [x, y + 0.38, z], size: [0.07, 0.07, 0.07], k: 1.1 })); } }
+    else if (q < 0.8) w.push(bake(cone(4), i % 3 ? P.cap : P.accent[2], { to: P.body, at: [x, y + 0.13, z], size: [0.05, R(0.2, 0.42), 0.05], rot: [R(-0.4, 0.4), r() * 3, R(-0.4, 0.4)], flat: true }));
+  }
+}
+function dressed(c, kind, r) {
   const P = PAL[kind], w = [], g = [], R = (a, b) => a + (b - a) * r(), pick = a => a[Math.floor(r() * a.length)], hy = c.hy, round = c.t === 'c';
   const hx = round ? c.r : c.hx, hz = round ? c.r : c.hz, m = Math.min(hx, hz), look = c.look;
   const slabTop = (h, col, grow = 0) => round
@@ -330,6 +350,8 @@ void main(){vec3 n=normalize(d);vec3 c=skyCol(n);float s=max(dot(n,uSunDir),0.);
  if(uStars>.01){vec3 q=n*210.;vec3 i=floor(q);float h=h31(i);vec3 o=vec3(h31(i+3.),h31(i+7.),h31(i+11.))-.5;float dd=length(fract(q)-.5-o*.55);
   float tw=.65+.35*sin(uTime*2.+h*60.);c+=smoothstep(.16,.0,dd)*step(.972,h)*tw*mix(vec3(.75,.85,1.5),vec3(1.5,1.2,.85),h31(i+5.))*uStars*2.4*smoothstep(-.25,.25,n.y);
   float mw=fbm(n*3.2+vec3(0.,1.,2.));float band=exp(-pow(dot(n,normalize(vec3(.5,.25,.82)))*3.2,2.));c+=band*mw*mw*vec3(.38,.34,.75)*uStars*.8;}
+ if(uStars>.2){float sc=floor(uTime/3.7),sp=fract(uTime/3.7)*5.;if(sp<1.){vec3 sa=normalize(vec3(h31(vec3(sc,1.,2.))-.5,.2+.4*h31(vec3(sc,5.,3.)),h31(vec3(sc,9.,4.))-.5)),sb=normalize(cross(sa,vec3(h31(vec3(sc,2.,8.))-.5,.6,h31(vec3(sc,6.,1.))-.5)));
+  vec3 hd=normalize(sa+sb*(sp*.8-.2));float al=dot(n-hd,sb),ac=length(n-hd-sb*al);c+=smoothstep(.0045,0.,ac)*smoothstep(-.2,0.,al)*step(al,.002)*sin(sp*3.1416)*1.5*vec3(.8,.9,1.2)*uStars;}}
  if(uAur>.01&&n.y>.02){vec2 p=n.xz/(n.y+.22);vec3 a=vec3(0.);for(int k=0;k<3;k++){float f=float(k);float x=p.x*(.9+f*.3)+p.y*.35+f*2.3;float w=vn(vec3(x*1.5,uTime*.05+f*9.,f))*2.6-1.3;float l=abs(p.y*.7-w+f*.75-.6);float st=.55+.45*vn(vec3(x*16.,uTime*.45,f*5.));
    a+=exp(-l*(3.4+f))*st*mix(vec3(.12,1.15,.62),vec3(.75,.28,1.2),clamp(l*1.5+f*.22,0.,1.));}c+=a*uAur*.62*smoothstep(.02,.3,n.y);}
  gl_FragColor=vec4(c,1.);}` }));
@@ -382,10 +404,10 @@ export function makeTide() {
   const g = new THREE.CircleGeometry(320, 64); g.rotateX(-Math.PI / 2);
   return new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: U, transparent: true, side: THREE.DoubleSide,
     vertexShader: `varying vec3 w;uniform float uTime;void main(){w=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`,
-    fragmentShader: `uniform float uTime,uFog;varying vec3 w;${NOISE}${SKY}
+    fragmentShader: `uniform float uTime,uFog,uRage;varying vec3 w;${NOISE}${SKY}
 void main(){vec3 v=w-cameraPosition;float l=length(v);v/=l;vec2 p=w.xz*.11;vec2 q=vec2(fbm(vec3(p,uTime*.12)),fbm(vec3(p+5.2,uTime*.1)));float n=fbm(vec3(p*1.6+q*2.6,uTime*.16));
  float vein=pow(1.-abs(n*2.-1.),9.);vec3 c=mix(vec3(.006,.002,.02),vec3(.055,.015,.13),n)+vein*mix(vec3(.55,.16,1.35),vec3(1.2,.3,.95),q.x)*.95;float f=pow(1.-abs(v.y),4.);c+=f*vec3(.16,.05,.34);
- float r=length(w.xz);float a=smoothstep(320.,120.,r)*.97;float fg=(1.-exp(-pow(l*uFog*.7,1.4)));gl_FragColor=vec4(mix(c,skyCol(v),fg),a);}` }));
+ c+=uRage*(vein*vec3(.42,.03,.12)+vec3(.3,.05,.18)*smoothstep(.9,1.,sin(length(w.xz)*.35-uTime*5.))*.5);float r=length(w.xz);float a=smoothstep(320.,120.,r)*.97;float fg=(1.-exp(-pow(l*uFog*.7,1.4)));gl_FragColor=vec4(mix(c,skyCol(v),fg),a);}` }));
 }
 export function makeWhale() {
   const rows = 30, seg = 18, pos = [], idx = [], L = 1;
