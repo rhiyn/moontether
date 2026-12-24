@@ -30,6 +30,6 @@ No build step. Serve the folder and open it:
 
 ## How online play works
 
-Players connect directly to each other over WebRTC. The host's browser runs the shared rules. [PeerJS](https://peerjs.com)'s free public server is only used to introduce players, so there is no server to pay for, but some strict networks (schools, offices) block direct connections.
+Players connect directly to each other over WebRTC. The host's browser runs the shared rules. [PeerJS](https://peerjs.com)'s free public server is only used to introduce players, so there is no server to pay for, but some networks (schools, offices, mobile) block direct connections. Then the room falls back to a free public relay (HiveMQ or Mosquitto). It is slower and not private: only player names, looks and game state pass through it.
 
 Uses three.js and PeerJS (MIT) and the Jost typeface (OFL). Licences are in `vendor/`.

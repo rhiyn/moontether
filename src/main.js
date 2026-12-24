@@ -82,7 +82,7 @@ function joinRoom(code) {
 }
 const WHY = {
   nobody: ['No room with that code', 'Check the five letters with your friend. The room closes when they leave the page.'], full: ['That room is full', 'A room holds four stars.'], host: ['The host left', 'The room closed with them. The stardust you collected is yours.'],
-  timeout: ['Could not reach the room', 'Your friend may have closed it, or one of your networks blocks direct connections. Try another network, such as a phone hotspot.'], blocked: ['Could not connect to your friend', 'One of your networks blocks direct connections. Try another network, such as a phone hotspot.'], server: ['The matchmaker is not answering', 'Check your connection and try again in a minute. Climbing alone still works.'],
+  timeout: ['Could not reach the room', 'Your friend may have closed it, or your network blocks games. Try another network, such as a phone hotspot.'], blocked: ['Could not connect to your friend', 'Both the direct route and the backup failed. Try another network, such as a phone hotspot.'], server: ['The matchmaker is not answering', 'Check your connection and try again in a minute. Climbing alone still works.'],
 };
 function failed(why) { shot = SHOT; if (state === 'play') bank(); net?.close(); net = null; unlock(); paused = false; state = 'title'; backdrop(); UI.notice(...WHY[why], () => { history.replaceState(null, '', location.pathname + location.search); titleScreen(); }); }
 
