@@ -3,6 +3,7 @@
 /* global Peer */
 import { listen, knock } from './relay.js';
 const OPTS = { debug: 0, config: { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }] } };
+export const VERSION = 2; // raise it whenever messages change: players on different versions cannot share a room
 const PREFIX = 'moontether1-', ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ', MAX = 4;
 export const makeCode = () => Array.from(crypto.getRandomValues(new Uint8Array(5)), v => ABC[v % ABC.length]).join('');
 export const cleanCode = s => String(s || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 5);
@@ -34,6 +35,7 @@ export class Net {
     c.on('data', m => {
       if (id) return this.h.message(id, m);
       if (m?.k !== 'hello') return;
+      if (m.v !== VERSION) { c.send({ k: 'old', v: VERSION }); this.h.odd?.(); return setTimeout(() => c.close(), 500); }
       let n = 1; while (this.conns.has(n)) n++;
       if (n >= MAX) { c.send({ k: 'full' }); return setTimeout(() => c.close(), 500); }
       id = n; this.conns.set(id, c); this.h.join(id, m);
@@ -50,9 +52,9 @@ export class Net {
     const fail = w => { clearInterval(timer); if (this.role && this.peer === peer) { this.close(); this.h.closed(w); } };
     const use = c => {
       up = true; clearInterval(timer); this.conns.set(0, c); this.speed(c, m => this.h.message(0, m));
-      c.on('data', m => (m?.k === 'full' ? fail('full') : this.h.message(0, m)));
+      c.on('data', m => (m?.k === 'full' || m?.k === 'old' ? fail(m.k) : m?.k === 'welcome' && m.v !== VERSION ? fail('old') : this.h.message(0, m)));
       c.on('close', () => fail('host')); c.on('error', () => fail('host'));
-      c.send({ k: 'hello', ...hello });
+      c.send({ k: 'hello', v: VERSION, ...hello });
     };
     const relay = this.relay = knock(code, c => { far = c; pick(); });
     const pick = () => { if (!up && far && (why || age() > 4000)) { use(far); peer.destroy(); } };

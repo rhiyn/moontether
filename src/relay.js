@@ -50,14 +50,14 @@ const EVERY = 4000, MISSES = 5, FAST = 60; // ms between checks, silent checks b
 // One player at the far end, with the parts of a PeerJS connection that Net uses.
 class Far {
   constructor(put) {
-    this.put = put; this.open = true; this.on_ = {}; this.miss = 0; this.last = 0;
+    this.put = put; this.open = true; this.on_ = {}; this.miss = 0; this.last = 0; this.sent = 0; this.got = 0;
     // The far side answers from its message handler, so a hidden tab with slowed timers still counts as present.
     this.beat = setInterval(() => { if (++this.miss > MISSES) this.end(); else put({ k: 'ping' }); }, EVERY);
     this.fast = { readyState: 'open', bufferedAmount: 0, send: text => { const t = performance.now(); if (t - this.last >= FAST) { this.last = t; put({ k: 'msg', m: JSON.parse(text) }, true); } } };
   }
   on(name, f) { this.on_[name] = f; }
-  send(m) { this.put({ k: 'msg', m }); }
-  take(m) { this.miss = 0; if (m.k === 'ping') this.put({ k: 'pong' }); else if (m.k === 'bye') this.end(); else if (m.k === 'msg') this.on_.data?.(m.m); }
+  send(m) { this.put({ k: 'msg', m, n: ++this.sent }); }
+  take(m) { this.miss = 0; if (m.k === 'ping') this.put({ k: 'pong' }); else if (m.k === 'bye') this.end(); else if (m.k === 'msg') { if (m.n <= this.got) return; this.got = m.n ?? this.got; this.on_.data?.(m.m); } } // the relay may deliver a message twice
   end() { if (!this.open) return; this.open = false; clearInterval(this.beat); this.on_.close?.(); }
   close() { if (this.open) this.put({ k: 'bye' }); this.end(); }
 }

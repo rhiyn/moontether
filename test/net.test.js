@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { packet, unpack } from '../src/relay.js';
-import { Net } from '../src/net.js';
+import { Net, VERSION } from '../src/net.js';
 
 const wait = ms => new Promise(r => setTimeout(r, ms));
 // A stand-in for the public relay, in memory.
@@ -45,7 +45,7 @@ test('an empty room survives losing the matchmaker', async () => {
 
 test('friends who cannot connect directly play through the relay, up to four', async () => {
   const log = []; let code;
-  const host = new Net({ open: c => { code = c; }, closed() {}, join: (id, m) => { log.push(['join', id, m.name]); host.send({ k: 'welcome', id }, false, id); }, leave: id => log.push(['leave', id]), message: (id, m) => log.push([id, m.k]) });
+  const host = new Net({ open: c => { code = c; }, closed() {}, join: (id, m) => { log.push(['join', id, m.name]); host.send({ k: 'welcome', v: VERSION, id }, false, id); }, leave: id => log.push(['leave', id]), message: (id, m) => log.push([id, m.k]) });
   host.host(); await wait(30);
   const got = [], guest = n => { const g = new Net({ message: (_, m) => got.push([n, m.k, m.id]), closed: w => got.push([n, w]) }); g.join(code, { name: n }); return g; };
   const a = guest('a'); await wait(600); const b = guest('b'); await wait(600); const c = guest('c'); await wait(600); guest('d'); await wait(600);

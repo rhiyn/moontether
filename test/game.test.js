@@ -37,7 +37,7 @@ test('late joiners get the whole run, and stardust counts once', () => {
 test('the host ignores junk from clients', () => {
   const r = room(2); r.games[0].start({ seed: 'junk' }); r.run(0.2); const h = r.games[0], y = h.players.get(1).b.y;
   for (const ev of [null, 5, { k: 'over', win: true }, { k: 'relic', id: 'dawn' }, { k: 'mote', id: 'x' }, { k: 'crumble', id: 1e9 }, { k: 'toss', to: 0, v: [NaN, 1, 1] }, { k: 'toss', to: 0, v: 'abc' }]) h.judge(1, ev);
-  h.read(1, [NaN, 1, 1, 1, 1, 1, 1, 1, 1, 1]); h.read(1, 'x'); h.read(9, []);
+  h.read(1, [NaN, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1]); h.read(1, 'x'); h.read(9, []);
   assert.equal(h.run.over, null); assert.equal(h.run.dust, 0); assert.equal(h.run.relics.length, 0); assert.ok(Number.isFinite(y));
 });
 test('the Hush takes a glow, then ends the run', () => {

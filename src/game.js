@@ -81,7 +81,7 @@ export class Game {
       case 'circuit': for (const id of ev.ids) this.level.byId.get(id).until = ev.t + CIRCUIT_TIME; break;
       case 'lantern': R.at = ev.id; R.glow = ev.glow; this.grow(); break;
       case 'relic': R.relics.push(ev.id); R.gate = ev.gate; R.glow = ev.glow; this.openGate(ev.gate); break;
-      case 'fall': R.glow = ev.glow; R.falls++; R.tide = ev.tide; this.toLantern(); break;
+      case 'fall': R.glow = ev.glow; R.falls = ev.n; R.tide = ev.tide; this.toLantern(); break;
       case 'over': R.over = ev; break;
       case 'toss':
         if (ev.to === this.me) { const b = this.b; b.vx = ev.v[0]; b.vy = ev.v[1]; b.vz = ev.v[2]; b.grip = b.ground = null; b.launch = true; b.lock = 0.25; b.coyote = 0; }
@@ -249,12 +249,12 @@ export class Game {
     }
     // the Hush
     const L = this.lantern();
-    if (R.drift) { if (low < L.y - 17) this.emit({ k: 'fall', glow: R.glow, tide: R.tide }); return; }
+    if (R.drift) { if (low < L.y - 17) this.emit({ k: 'fall', n: R.falls + 1, glow: R.glow, tide: R.tide }); return; }
     R.rise = !waiting && k !== this.last && (R.rise || high > 1.6);
     if (R.rise) { const gap = low - R.tide; R.tide += (0.28 + w.idx * 0.045) * M.tide * (gap > 24 ? 1 + (gap - 24) / 5 : 1) * dt; }
     if (low < R.tide - 0.2) {
       if (R.glow <= 0) this.emit({ k: 'over', win: false });
-      else this.emit({ k: 'fall', glow: R.glow - 1, tide: Math.min(R.tide, L.y - 15) });
+      else this.emit({ k: 'fall', n: R.falls + 1, glow: R.glow - 1, tide: Math.min(R.tide, L.y - 15) });
     }
   }
   offers(k) { return offer(this.run.seed, k, this.run.relics, Object.keys(RELICS)); }

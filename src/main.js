@@ -1,7 +1,7 @@
 // Glue: input, screens, rooms and the main loop.
 import { Game, WORLDS } from './game.js';
 import { View, STAR_NAMES, AZ } from './view.js';
-import { Net, cleanCode } from './net.js';
+import { Net, cleanCode, VERSION } from './net.js';
 import { Audio } from './audio.js';
 import * as UI from './ui.js';
 import { save, store, feat, toast } from './ui.js';
@@ -55,11 +55,12 @@ function hostRoom() {
     join: (id, hello) => {
       const p = { id, name: String(hello.name || STAR_NAMES[id]).slice(0, 14), look: UI.cleanLook(hello.look) }; crew.push(p);
       if (state === 'play') { game.addPlayer(id, p.name, p.look); const b = game.players.get(id).b, a = game.b; b.place(a.x, a.y, a.z); }
-      net.send({ k: 'welcome', id, crew: roster(), opts, run: state === 'play' ? game.snapshot() : null }, false, id); net.send({ k: 'crew', crew: roster() });
+      net.send({ k: 'welcome', v: VERSION, id, crew: roster(), opts, run: state === 'play' ? game.snapshot() : null }, false, id); net.send({ k: 'crew', crew: roster() });
       toast(`${p.name} joined`); if (state !== 'play') lobby();
     },
     leave: id => { const p = crew.find(q => q.id === id); crew = crew.filter(q => q.id !== id); if (p) toast(`${p.name} left`); net.send({ k: 'crew', crew: roster() }); if (state === 'play') game.removePlayer(id); else lobby(); },
     message: (id, m) => { if (m?.k === 'st' && state === 'play') game.read(id, m.s); else if (m?.k === 'ask' && state === 'play') game.judge(id, m.ev); },
+    odd: () => toast('A friend is on an older version. Both of you press Ctrl + F5, then share a new code.'),
     closed: why => failed(why),
   });
   net.host(); lobby();
@@ -81,7 +82,7 @@ function joinRoom(code) {
   net.join(code, { ...me(), name: save.name }); // unnamed players are named by the host, after their star
 }
 const WHY = {
-  nobody: ['No room with that code', 'Check the five letters with your friend. The room closes when they leave the page.'], full: ['That room is full', 'A room holds four stars.'], host: ['The host left', 'The room closed with them. The stardust you collected is yours.'],
+  nobody: ['No room with that code', 'Check the five letters with your friend. The room closes when they leave the page.'], old: ['You and your friend have different versions', 'The game was updated. Both of you press Ctrl + F5 to get the newest one, then share a new code.'], full: ['That room is full', 'A room holds four stars.'], host: ['The host left', 'The room closed with them. The stardust you collected is yours.'],
   timeout: ['Could not reach the room', 'Your friend may have closed it, or your network blocks games. Try another network, such as a phone hotspot.'], blocked: ['Could not connect to your friend', 'Both the direct route and the backup failed. Try another network, such as a phone hotspot.'], server: ['The matchmaker is not answering', 'Check your connection and try again in a minute. Climbing alone still works.'],
 };
 function failed(why) { shot = SHOT; if (state === 'play') bank(); net?.close(); net = null; unlock(); paused = false; state = 'title'; backdrop(); UI.notice(...WHY[why], () => { history.replaceState(null, '', location.pathname + location.search); titleScreen(); }); }
