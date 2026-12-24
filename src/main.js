@@ -172,7 +172,7 @@ const track = e => { at = document.pointerLockElement ? null : [e.clientX, e.cli
 document.documentElement.addEventListener('mouseleave', e => { if (state === 'play' && !paused) track(e); });
 const look = (x, y) => { view.yaw -= x * save.mouse; view.pitch = Math.max(-1.35, Math.min(1.2, view.pitch - y * save.mouse)); };
 const unlock = () => document.pointerLockElement && document.exitPointerLock();
-function pause() { if (state !== 'play' || game.run.over || paused) return; paused = true; at = null; pausedAt = performance.now(); keys.clear(); mouse.l = mouse.r = false; unlock(); UI.pause(!game.solo, { resume, leave: () => { bank(); leave(); }, change: () => audio.level(save.vol) }); }
+function pause() { if (state !== 'play' || game.run.over || paused) return; paused = true; at = null; pausedAt = performance.now(); keys.clear(); mouse.l = mouse.r = false; unlock(); bank(); UI.pause(!game.solo, { resume, leave: () => { bank(); leave(); }, change: () => audio.level(save.vol) }); }
 function resume() { paused = false; UI.hide(); lock(); }
 addEventListener('keydown', e => {
   audio.wake(); if (e.target.tagName === 'INPUT') return;
