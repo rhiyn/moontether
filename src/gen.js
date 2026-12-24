@@ -46,7 +46,7 @@ export function genBiome(seed, idx, y0, tier = 0, prev = null) {
   const spire = kind === 2 || kind === 4 ? null : col({ t: 'c', r: 4.4, hy: (RISE - 16) / 2, y: y0 + 9 + (RISE - 16) / 2, kind: 'spire', look: 'spire', slick: true });
 
   let cur = start, orbit = 13, a0 = prev ? prev.endA + Math.PI + rand(-0.9, 0.9) : r() * TAU, dir = { x: Math.cos(a0), z: Math.sin(a0) }, first = true;
-  const below = prev ? prev.cols.slice(-14) : [];
+  const below = prev ? prev.cols.filter(c => !c.side).slice(-14) : [];
   const steer = () => {
     const rr = Math.hypot(cur.x, cur.z) || 1e-6, ux = cur.x / rr, uz = cur.z / rr;
     if (first) { first = false; return; }
@@ -170,6 +170,15 @@ export function genBiome(seed, idx, y0, tier = 0, prev = null) {
   B.endR = clamp(rr - e - 2.2, 5.5, 10); B.endA = Math.atan2(cur.z, cur.x); B.y1 = top(cur) + 1.1;
   B.cols.forEach(c => { if (c.kind === 'spire') { const t = Math.min(c.y + c.hy, B.y1 - 4), b = c.y - c.hy; c.hy = (t - b) / 2; c.y = (t + b) / 2; } });
   B.lanterns.unshift({ id: idx * 2, x: 0, y: y0, z: 0, col: start.id });
+
+  // A lost star waits on a ledge beside the route. It has its own dice and comes last, so it never changes the tower.
+  const q = rng(hash(`${seed}/stray/${idx}`)), by = B.route.map(s => B.cols.find(c => c.id === s.id)).filter(c => !c.mv && !c.hold && c.phase === undefined && c.bridge === undefined && !['cap', 'post', 'vent', 'beam'].includes(c.look) && top(c) > y0 + RISE * 0.18 && top(c) < y0 + RISE * 0.78);
+  for (let k = 0; k < 90 && by.length && !B.stray; k++) {
+    const p = by[Math.floor(q() * by.length)], a = q() * TAU, dx = Math.cos(a), dz = Math.sin(a), c = { id: idx * 1000 + 900, biome: idx, kind: 'plat', look: 'disc', side: true, t: 'c', r: 1.5, hy: 0.4, y: 0 }, l = ext(p, dx, dz) + 2.3 + q() * 0.6 + c.r;
+    setYaw(c, 0); c.x = p.x + dx * l; c.z = p.z + dz * l; c.y = top(p) + 0.8 + q() * 0.5 - c.hy; const rr = Math.hypot(c.x, c.z);
+    if (rr < 7.5 || rr > 25 || B.cols.some(o => o !== p && blocks(o, c)) || below.some(o => blocks(o, c))) continue;
+    B.cols.push(c); B.stray = { id: idx, x: c.x, y: top(c), z: c.z };
+  }
 
   return B;
 }

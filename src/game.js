@@ -1,6 +1,6 @@
 // The run: players, chain order, tide, stardust, relics, winning and losing.
 // Every machine simulates its own player. The host owns the shared rules and relays everything.
-import { Level, Body, Pip, Band, stepBody, solid, mods, touches, shadeAt, DT, MID, CIRCUIT_TIME, RELICS, startGlow, clamp, lerp } from './core.js';
+import { Level, Body, Pip, Band, stepBody, solid, mods, touches, shadeAt, DT, MID, CIRCUIT_TIME, RELICS, SKY, LOOT, meteors, cometAt, surging, rng, hash, startGlow, clamp, lerp } from './core.js';
 import { growTo, offer } from './gen.js';
 
 export const WORLDS = 5;
@@ -35,14 +35,14 @@ export class Game {
   // ---------- starting ----------
   start({ mode = 'climb', tier = 0, drift = false, seed }) {
     seed = String(seed ?? Math.random().toString(36).slice(2, 10));
-    this.emit({ k: 'start', run: { seed, mode, tier, drift, t: 0, glow: startGlow(tier), relics: [], at: 0, tide: -18, rise: false, gate: 0, dust: 0, slain: 0, falls: 0, top: 0, motes: [], shades: [], over: null } });
+    this.emit({ k: 'start', run: { seed, mode, tier, drift, t: 0, glow: startGlow(tier), relics: [], at: 0, tide: -18, rise: false, gate: 0, dust: 0, slain: 0, falls: 0, top: 0, motes: [], shades: [], strays: [], saved: [], sky: null, skyN: 0, skyAt: 35, combo: 0, comboT: -99, bestCombo: 0, breath: -1, over: null } });
   }
   begin(run) {
     this.run = { ...run, motes: new Set(run.motes), shades: new Set(run.shades) };
     this.level = new Level();
     this.grow();
     for (let i = 1; i <= this.run.gate; i++) this.openGate(i);
-    this.acc = 0; this.pad = null; this.stun = 0;
+    this.acc = 0; this.pad = null; this.stun = 0; this.asked = new Set(); this.readSky();
     this.toLantern();
     this.on('begin', this.run);
   }
@@ -53,6 +53,13 @@ export class Game {
     this.order.forEach((id, i) => { const b = this.players.get(id).b, a = i / n * 6.283; const r = n > 1 ? 1.2 : 0; b.place(L.x + Math.cos(a) * r, L.y + 0.05, L.z + Math.sin(a) * r); this.players.get(id).tgt = null; });
     this.relink(); this.pip.charge = 1; this.pip.x = L.x; this.pip.y = L.y + 1; this.pip.z = L.z;
   }
+  // Falling stars aim at still ground near the climbers. Everyone works out the same list.
+  readSky() {
+    const s = this.run.sky; if (s?.kind !== 'meteors') { this.rocks = []; return; }
+    this.rocks = meteors(s, this.level.cols.filter(c => c.kind === 'plat' && !c.side && !c.mv && !c.hold && c.phase === undefined && c.bridge === undefined && c.y + c.hy > s.y - 3 && c.y + c.hy < s.y + 14));
+  }
+  // The next pickup in a streak is worth more: twice from the 10th, three times from the 20th, four from the 30th.
+  gain(n) { const R = this.run, c = R.t - R.comboT < 3.5 * this.mods().streak ? R.combo + 1 : 1; n *= 1 + Math.min(3, Math.floor(c / 10)); return { n, c, d: R.dust + n }; }
   openGate(k) { for (const c of this.level.biomes[k]?.cols || []) if (c.gate) c.until = 1e9; }
   snapshot() { return { ...this.run, motes: [...this.run.motes], shades: [...this.run.shades] }; }
 
@@ -64,8 +71,10 @@ export class Game {
     const R = this.run; if (!ev || typeof ev !== 'object') return;
     if (ev.k === 'say' && num(ev.i)) return this.emit({ k: 'say', id: from, i: clamp(ev.i | 0, 0, 3) });
     if (!R || R.over) return;
-    if (ev.k === 'mote' && num(ev.id) && !R.motes.has(ev.id)) this.emit({ k: 'mote', id: ev.id, by: from, n: this.mods(this.players.get(from)?.b.y).motes });
-    else if (ev.k === 'shade' && num(ev.id) && !R.shades.has(ev.id)) this.emit({ k: 'shade', id: ev.id, by: from, n: this.mods().razor ? 6 : 2 });
+    if (ev.k === 'mote' && num(ev.id) && !R.motes.has(ev.id)) this.emit({ k: 'mote', id: ev.id, by: from, ...this.gain(this.mods(this.players.get(from)?.b.y).motes * (ev.id >= LOOT ? 3 : 1)) });
+    else if (ev.k === 'shade' && num(ev.id) && !R.shades.has(ev.id)) this.emit({ k: 'shade', id: ev.id, by: from, ...this.gain(this.mods().razor ? 6 : 2) });
+    else if (ev.k === 'stray' && this.level.biomes[ev.id]?.stray && !R.saved.includes(ev.id) && !R.strays.some(s => s.id === ev.id)) this.emit({ k: 'stray', id: ev.id, by: from });
+    else if (ev.k === 'comet' && R.sky?.kind === 'comet' && !R.sky.got && R.t < R.sky.t + SKY.comet) this.emit({ k: 'comet', by: from, ...this.gain(20) });
     else if (ev.k === 'crumble' && this.level.byId.get(ev.id)?.hold) this.emit({ k: 'crumble', id: ev.id, t: R.t });
     else if (ev.k === 'toss' && this.players.has(ev.to) && ev.to !== from && Array.isArray(ev.v) && ev.v.length === 3 && ev.v.every(num)) this.emit({ k: 'toss', to: ev.to, by: from, v: ev.v.map(v => clamp(v, -30, 30)) });
   }
@@ -74,14 +83,19 @@ export class Game {
     if (ev.k === 'start') return this.begin(ev.run);
     if (ev.k === 'say') { const p = this.players.get(ev.id); if (p) p.say = { i: ev.i, t: 2.5 }; return this.on('say', ev); }
     if (!R) return;
+    if (num(ev.d)) R.dust = ev.d; // the host's total, so nobody's count drifts
+    if (ev.c) { R.combo = ev.c; R.comboT = R.t; R.bestCombo = Math.max(R.bestCombo, ev.c); }
     switch (ev.k) {
-      case 'mote': if (!R.motes.has(ev.id)) { R.motes.add(ev.id); R.dust += ev.n; } break;
-      case 'shade': R.shades.add(ev.id); R.slain++; R.dust += ev.n; if (this.mods().razor && this.b) { this.b.stam = 1; this.b.tired = false; } break;
+      case 'mote': R.motes.add(ev.id); break;
+      case 'stray': R.strays.push({ id: ev.id, by: ev.by }); break;
+      case 'sky': R.sky = ev.s; R.skyN = ev.s.n; R.skyAt = ev.next; this.readSky(); break;
+      case 'comet': if (R.sky) R.sky.got = true; break;
+      case 'shade': R.shades.add(ev.id); R.slain++; if (this.mods().razor && this.b) { this.b.stam = 1; this.b.tired = false; } break;
       case 'crumble': this.level.byId.get(ev.id).hit = ev.t; break;
       case 'circuit': for (const id of ev.ids) this.level.byId.get(id).until = ev.t + CIRCUIT_TIME; break;
-      case 'lantern': R.at = ev.id; R.glow = ev.glow; this.grow(); break;
+      case 'lantern': R.at = ev.id; R.glow = ev.glow; this.grow(); ev.saved = R.strays.length; R.saved.push(...R.strays.map(s => s.id)); R.strays = []; break;
       case 'relic': R.relics.push(ev.id); R.gate = ev.gate; R.glow = ev.glow; this.openGate(ev.gate); break;
-      case 'fall': R.glow = ev.glow; R.falls = ev.n; R.tide = ev.tide; this.toLantern(); break;
+      case 'fall': R.glow = ev.glow; R.falls = ev.n; R.tide = ev.tide; R.breath = ev.breath ?? R.breath; R.strays = []; this.asked.clear(); R.combo = 0; this.toLantern(); break;
       case 'over': R.over = ev; break;
       case 'toss':
         if (ev.to === this.me) { const b = this.b; b.vx = ev.v[0]; b.vy = ev.v[1]; b.vz = ev.v[2]; b.grip = b.ground = null; b.launch = true; b.lock = 0.25; b.coyote = 0; }
@@ -123,9 +137,9 @@ export class Game {
       this.moveRemote(dt);
       this.level.near(this.b.x, this.b.y + 1, this.b.z, 14, this.cols);
       const M = this.mods();
-      input.press ||= this.tapJump; input.toss ||= this.tapToss; // a fast screen draws frames with no step in them: keep the tap for the next one
-      while (n--) { this.step(input, M); input.press = false; input.toss = false; }
-      this.tapJump = input.press; this.tapToss = input.toss;
+      input.press ||= this.tapJump; input.toss ||= this.tapToss; input.dash ||= this.tapDash; // a fast screen draws frames with no step in them: keep the tap for the next one
+      while (n--) { this.step(input, M); input.press = input.toss = input.dash = false; }
+      this.tapJump = input.press; this.tapToss = input.toss; this.tapDash = input.dash;
       this.sweep(M, dt);
       if (this.host) this.rule(dt, M);
       R.top = Math.max(R.top, this.b.y);
@@ -201,11 +215,12 @@ export class Game {
     if (this.solo) { if (this.pip.st === 'fly' || this.pip.st === 'stuck') { if (this.pip.st === 'fly') this.pipLink.band.reset(b, this.pip); pts.push(...this.pipLink.band.p); } }
     else for (const l of this.bands.values()) if (l.a === this.me) pts.push(...l.band.p);
     const d2 = (p, x, y, z) => (p.x - x) ** 2 + (p.y - y) ** 2 + (p.z - z) ** 2, rb = 1.2 ** 2, rc = (0.75 * M.magnet) ** 2;
-    this.stun = Math.max(0, (this.stun || 0) - dt);
+    this.stun = Math.max(0, (this.stun || 0) - dt); this.skies(pts, c, d2);
     const s = {};
     for (const w of W) {
       if (b.y < w.y0 - 14 || b.y > (w.y1 ?? w.y0 + 60) + 14) continue;
-      for (const m of w.motes) if (!R.motes.has(m.id) && Math.abs(m.y - c.y) < 14 && (d2(c, m.x, m.y, m.z) < rb * M.magnet || pts.some(p => d2(p, m.x, m.y, m.z) < rc))) { this.ask({ k: 'mote', id: m.id }); if (!this.host) R.motes.add(m.id), R.dust += M.motes; }
+      for (const m of w.motes) if (!R.motes.has(m.id) && Math.abs(m.y - c.y) < 14 && (d2(c, m.x, m.y, m.z) < rb * M.magnet || pts.some(p => d2(p, m.x, m.y, m.z) < rc))) { this.ask({ k: 'mote', id: m.id }); if (!this.host) R.motes.add(m.id); }
+      if (w.stray && !this.asked.has(w.idx) && !R.saved.includes(w.idx) && d2(c, w.stray.x, w.stray.y + 0.7, w.stray.z) < 1.9) { this.asked.add(w.idx); this.ask({ k: 'stray', id: w.idx }); }
       for (const q of w.shades) {
         if (R.shades.has(q.id) || Math.abs(q.y - c.y) > 14) continue;
         shadeAt(q, R.t, s);
@@ -216,6 +231,24 @@ export class Game {
         }
       }
     }
+  }
+  // Falling stars and the golden comet, for my own star.
+  skies(pts, c, d2) {
+    const R = this.run, b = this.b, s = {};
+    for (const m of this.rocks) {
+      const e = R.t - m.t; if (e < 0) continue;
+      if (!m.down) { m.down = true; if (e < 0.4) { this.on('meteor', m); if (!this.stun && Math.hypot(b.x - m.x, b.z - m.z) < 1.7 && Math.abs(b.y - m.y) < 1.8) { const l = Math.hypot(b.x - m.x, b.z - m.z) || 1; b.grip = b.ground = null; b.vx = (b.x - m.x) / l * 6; b.vz = (b.z - m.z) / l * 6; b.vy = 8; b.launch = true; this.stun = 1; this.on('knock'); } } }
+      if (!R.motes.has(m.id) && e > 0.4 && (d2(c, m.x, m.y + 0.9, m.z) < 1.7 || pts.some(p => d2(p, m.x, m.y + 0.9, m.z) < 0.8))) { this.ask({ k: 'mote', id: m.id }); if (!this.host) R.motes.add(m.id); }
+    }
+    if (R.sky?.kind === 'comet' && !R.sky.got && this.caught !== R.sky.n && R.t < R.sky.t + SKY.comet) { cometAt(R.sky, R.t, s); if (d2(c, s.x, s.y, s.z) < 3.2 || pts.some(p => d2(p, s.x, s.y, s.z) < 1.6)) { this.caught = R.sky.n; this.ask({ k: 'comet' }); } }
+  }
+  // Host: every so often something happens in the sky, in an order set by the tower.
+  omenSky(w, high, low) {
+    const R = this.run; if (R.t < R.skyAt || high < w.y0 + 5) return;
+    const n = R.skyN + 1, r = rng(hash(`${R.seed}/sky/${n}`)); let kind = ['meteors', 'comet', 'surge'][Math.floor(r() * 3)];
+    if (kind === 'surge' && (R.drift || !R.rise || low - R.tide < 12)) kind = r() < 0.5 ? 'comet' : 'meteors';
+    const top = [...this.players.values()].map(p => p.b).sort((a, b) => b.y - a.y)[0];
+    this.emit({ k: 'sky', s: { kind, n, t: R.t, y: high, seed: Math.floor(r() * 1e9), r: clamp(Math.hypot(top.x, top.z), 7, 17), a: Math.atan2(top.z, top.x) + 2.6, d: r() < 0.5 ? 1 : -1 }, next: R.t + SKY[kind] + 28 + r() * 25 });
   }
   // ---------- host only ----------
   rule(dt, M) {
@@ -231,7 +264,7 @@ export class Game {
     }
     // lanterns and shrines are checkpoints
     for (const l of w.lanterns) if (l.id > R.at && all.some(b => Math.hypot(b.x - l.x, b.z - l.z) < (l.id % 2 ? 3.2 : 9) && Math.abs(b.y - l.y) < 2.5)) {
-      this.emit({ k: 'lantern', id: l.id, glow: l.id % 2 ? R.glow : Math.min(Math.max(R.glow, startGlow(R.tier)), R.glow + 1) });
+      this.emit({ k: 'lantern', id: l.id, glow: l.id % 2 || (M.glass && R.glow) ? R.glow : Math.min(Math.max(R.glow, startGlow(R.tier)), R.glow + 1), d: R.dust + 15 * R.strays.length });
     }
     // relic circles: everyone has to stand in the same one
     this.pad = null;
@@ -241,26 +274,28 @@ export class Game {
       const i = w.pads.findIndex(p => inside(p.x, w.y0, p.z, 1.9));
       this.charge = i >= 0 && i === this.chargeAt ? this.charge + dt / 1.4 : 0; this.chargeAt = i;
       if (i >= 0) this.pad = [i, round(this.charge)];
-      if (this.charge >= 1) { const id = this.offers(k)[i]; this.charge = 0; this.emit({ k: 'relic', id, gate: k, glow: R.glow + (id === 'dawn' ? 1 : 0) }); }
+      if (this.charge >= 1) { const id = this.offers(k)[i]; this.charge = 0; this.emit({ k: 'relic', id, gate: k, glow: id === 'glass' || M.glass ? Math.min(1, R.glow + (id === 'dawn')) : R.glow + (id === 'dawn') }); }
     } else if (k === this.last) {
       this.charge = inside(0, w.y0, 0, 3.2) ? (this.charge || 0) + dt / 1.6 : 0;
       if (this.charge) this.pad = [0, round(this.charge)];
-      if (this.charge >= 1) { this.charge = 0; return this.emit({ k: 'over', win: true }); }
+      if (this.charge >= 1) { this.charge = 0; return this.emit({ k: 'over', win: true, d: R.dust }); }
     }
+    if (!waiting && k !== this.last) this.omenSky(w, high, low);
     // the Hush
     const L = this.lantern();
     if (R.drift) { if (low < L.y - 17) this.emit({ k: 'fall', n: R.falls + 1, glow: R.glow, tide: R.tide }); return; }
     R.rise = !waiting && k !== this.last && (R.rise || high > 1.6);
-    if (R.rise) { const gap = low - R.tide; R.tide += (0.28 + w.idx * 0.045) * M.tide * (gap > 24 ? 1 + (gap - 24) / 5 : 1) * dt; }
+    if (R.rise) { const gap = low - R.tide; R.tide += (0.28 + w.idx * 0.045) * M.tide * (gap > 24 ? 1 + (gap - 24) / 5 : 1) * (surging(R.sky, R.t) ? 2.6 : 1) * dt; }
     if (low < R.tide - 0.2) {
-      if (R.glow <= 0) this.emit({ k: 'over', win: false });
-      else this.emit({ k: 'fall', n: R.falls + 1, glow: R.glow - 1, tide: Math.min(R.tide, L.y - 15) });
+      const at = Math.floor(R.at / 2), free = R.relics.includes('breath') && R.breath !== at;
+      if (R.glow <= 0 && !free) this.emit({ k: 'over', win: false, d: R.dust });
+      else this.emit({ k: 'fall', n: R.falls + 1, glow: R.glow - !free, ...(free && { breath: at }), tide: Math.min(R.tide, L.y - 15) });
     }
   }
   offers(k) { return offer(this.run.seed, k, this.run.relics, Object.keys(RELICS)); }
   score() {
     const R = this.run, M = mods(R.relics, 'clear', R.tier);
-    return Math.round((Math.max(0, R.top) * 10 + R.dust * 8 + R.slain * 25 + (R.over?.win ? 1500 + Math.max(0, 1500 - R.t) * 1.5 : 0)) * M.score);
+    return Math.round((Math.max(0, R.top) * 10 + R.dust * 8 + R.slain * 25 + R.saved.length * 60 + (R.over?.win ? 1500 + Math.max(0, 1500 - R.t) * 1.5 : 0)) * M.score);
   }
 }
 export { solid };

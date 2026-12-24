@@ -34,9 +34,14 @@ export const RELICS = {
   sure: ['Sure Footing', 'Cracked ground holds twice as long, and ice stops sliding.'],
   razor: ['Razor Links', 'Slicing a shade refills your grip and drops extra stardust.'],
   spring2: ['Moon Legs', 'Everyone jumps 15% higher.'],
+  dash: ['Comet Dash', 'Press F in the air to dash. Once until you land.'],
+  wings: ['Paper Wings', 'Hold Space while you fall to glide.'],
+  breath: ['Second Breath', 'The first fall in each world costs no glow.'],
+  echo: ['Long Memory', 'Streaks last twice as long.'],
   leash: ['Short Leash', 'The chain is a quarter shorter. Score is worth 50% more.', 1],
   hungry: ['Hungry Tide', 'The Hush rises 30% faster. Score is worth 50% more.', 1],
   heavy: ['Heavy Heart', 'Gravity is 12% stronger. Score is worth 40% more.', 1],
+  glass: ['Glass Heart', 'You can never hold more than 1 glow. Score is worth twice as much.', 1],
 };
 export const OMENS = {
   clear: ['Clear sky', ''],
@@ -80,9 +85,11 @@ export function mods(relics = [], omen = 'clear', tier = 0) {
     sure: h('sure'),
     razor: h('razor'),
     jump: h('spring2') ? 1.075 : 1,
+    dash: h('dash'), glide: h('wings'), glass: h('glass'),
+    streak: h('echo') ? 2 : 1,
     wind: omen === 'gale' ? 6.5 : 0,
     motes: omen === 'gold' ? 3 : ['night', 'brittle', 'surge'].includes(omen) ? 2 : 1,
-    score: (h('leash') ? 1.5 : 1) * (h('hungry') ? 1.5 : 1) * (h('heavy') ? 1.4 : 1) * (1 + tier * 0.15),
+    score: (h('leash') ? 1.5 : 1) * (h('hungry') ? 1.5 : 1) * (h('heavy') ? 1.4 : 1) * (h('glass') ? 2 : 1) * (1 + tier * 0.15),
   };
 }
 export const startGlow = tier => (tier >= 9 ? 1 : tier >= 3 ? 2 : 3);
@@ -278,7 +285,7 @@ function pull(b, l, dt, M) {
 // ---------- the player ----------
 export class Body {
   constructor(x = 0, y = 0, z = 0) {
-    Object.assign(this, { x, y, z, vx: 0, vy: 0, vz: 0, yaw: 0, ground: null, grip: null, touch: null, stam: 1, tired: false, reel: 0, coyote: 0, buffer: 0, lock: 0, air: 0, hop: 0, launch: false, ev: [] });
+    Object.assign(this, { x, y, z, vx: 0, vy: 0, vz: 0, yaw: 0, ground: null, grip: null, touch: null, stam: 1, tired: false, reel: 0, coyote: 0, buffer: 0, lock: 0, air: 0, hop: 0, dashed: false, launch: false, ev: [] });
   }
   place(x, y, z) { Object.assign(this, { x, y, z, vx: 0, vy: 0, vz: 0, ground: null, grip: null, touch: null, stam: 1, tired: false, reel: 0, launch: false }); }
 }
@@ -334,6 +341,11 @@ export function stepBody(b, inp, lvl, t, dt, M, links, cols) {
     if (v) { b.vy = v * M.jump; b.grip = b.ground = null; b.coyote = b.buffer = 0; b.lock = Math.max(b.lock, 0.12); b.launch = false; b.ev.push('jump'); }
   }
 
+  if (inp.dash && M.dash && !b.ground && !b.grip && !b.dashed) {
+    const x = wish > 0.1 ? inp.x / wish : Math.sin(b.yaw), z = wish > 0.1 ? inp.z / wish : Math.cos(b.yaw);
+    b.vx = x * 17; b.vz = z * 17; b.vy = Math.max(b.vy, 4); b.dashed = b.launch = true; b.ev.push('dash');
+  }
+
   if (!b.grip) {
     const sp = RUN * M.run;
     if (b.ground) {
@@ -355,6 +367,7 @@ export function stepBody(b, inp, lvl, t, dt, M, links, cols) {
     if (!rising) b.launch = false;
     const g = taut ? G_UP : rising ? G_UP * (inp.jump || b.launch ? 1 : 1.9) : G_DN * M.fall;
     b.vy = Math.max(b.vy - g * M.grav * dt, -36 * M.fall);
+    if (M.glide && inp.jump && !taut && b.vy < -4.5) b.vy = Math.min(-4.5, b.vy + 90 * dt);
     for (const v of lvl.vents || []) {
       const dx = b.x - v.x, dz = b.z - v.z;
       if (dx * dx + dz * dz < v.r * v.r && b.y > v.y - 0.5 && b.y < v.y + v.h) { b.vy += (v.up - b.vy) * Math.min(1, 7 * dt); b.launch = true; b.ground = null; }
@@ -389,6 +402,7 @@ export function stepBody(b, inp, lvl, t, dt, M, links, cols) {
       if (k === 2) break;
     }
   }
+  if (b.ground || b.grip) b.dashed = false;
   if (b.ground) {
     b.air = 0; b.launch = false;
     if (wasAir) b.ev.push(fallV < -13 ? 'thud' : 'land');
@@ -452,6 +466,22 @@ export function touches(e, actors, bands) {
   return actors.some(a => near(a, MID, 1.45)) || bands.some(b => b.p.some(q => near(q, 0, 0.9)));
 }
 export const CIRCUIT_TIME = 16;
+// Things that happen in the sky, shared by everyone. All of it is worked out from the event, so nothing else needs syncing.
+export const SKY = { meteors: 15, comet: 18, surge: 12 }; // seconds each one lasts
+export const LOOT = 1e7; // stardust left by falling stars is numbered from here
+export function meteors(s, spots) {
+  const r = rng(s.seed), out = [];
+  for (let i = 0; i < 14 && spots.length; i++) {
+    const c = spots[Math.floor(r() * spots.length)], a = r() * TAU, d = Math.sqrt(r()) * 0.6 * (c.t === 'c' ? c.r : Math.min(c.hx, c.hz)), b = r() * TAU;
+    out.push({ id: LOOT + s.n * 100 + i, x: c.x + Math.cos(a) * d, y: c.y + c.hy, z: c.z + Math.sin(a) * d, t: s.t + 2.5 + i * 0.75, dx: Math.cos(b) * 14, dz: Math.sin(b) * 14 });
+  }
+  return out;
+}
+export function cometAt(s, t, out) {
+  const e = t - s.t, a = s.a + e * 0.85 * s.d;
+  out.x = Math.cos(a) * s.r; out.z = Math.sin(a) * s.r; out.y = s.y + 2 + Math.sin(e * 1.1) * 1.4; return out;
+}
+export const surging = (s, t) => s?.kind === 'surge' && t > s.t + 3 && t < s.t + 11;
 // The shade's patrol. A pure function of time, so nobody needs to sync it.
 export function shadeAt(s, t, out) {
   const a = s.w * t + s.ph;

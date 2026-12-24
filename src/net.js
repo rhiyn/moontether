@@ -3,7 +3,7 @@
 /* global Peer */
 import { listen, knock } from './relay.js';
 const OPTS = { debug: 0, config: { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }] } };
-export const VERSION = 2; // raise it whenever messages change: players on different versions cannot share a room
+export const VERSION = 3; // raise it whenever messages change: players on different versions cannot share a room
 const PREFIX = 'moontether1-', ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ', MAX = 4;
 export const makeCode = () => Array.from(crypto.getRandomValues(new Uint8Array(5)), v => ABC[v % ABC.length]).join('');
 export const cleanCode = s => String(s || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 5);
