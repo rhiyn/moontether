@@ -13,6 +13,7 @@ test('every world has a lost star on a ledge you can jump to', () => {
   for (let s = 0; s < 150; s++) { const L = new Level(); growTo(L, 'stray' + s, 5, s % 10); for (const b of L.biomes.slice(0, 5)) {
     assert.ok(b.stray, `seed ${s} world ${b.idx}`); const c = L.byId.get(b.idx * 1000 + 900), y = c.y + c.hy;
     assert.ok(b.route.some(q => { const p = L.byId.get(q.id), d = Math.hypot(p.x - c.x, p.z - c.z), up = y - p.y - p.hy; return up > 0 && up < 1.5 && d - ext(p, (c.x - p.x) / d, (c.z - p.z) / d) - c.r < 3; }), 'reachable');
+    for (const w of L.biomes) for (const o of w.cols) if (o.look === 'vent' || o.look === 'cap') assert.ok(Math.hypot(o.x - c.x, o.z - c.z) > o.r + c.r + 1 || c.y < o.y || c.y > o.y + 10, `seed ${s} world ${b.idx}: the ledge caps a ${o.look}`);
   } }
 });
 test('a lost star follows you, goes back if you fall, and is saved at a lantern', () => {

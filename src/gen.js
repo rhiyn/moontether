@@ -176,13 +176,15 @@ export function genBiome(seed, idx, y0, tier = 0, prev = null) {
   for (let k = 0; k < 90 && by.length && !B.stray; k++) {
     const p = by[Math.floor(q() * by.length)], a = q() * TAU, dx = Math.cos(a), dz = Math.sin(a), c = { id: idx * 1000 + 900, biome: idx, kind: 'plat', look: 'disc', side: true, t: 'c', r: 1.5, hy: 0.4, y: 0 }, l = ext(p, dx, dz) + 2.3 + q() * 0.6 + c.r;
     setYaw(c, 0); c.x = p.x + dx * l; c.z = p.z + dz * l; c.y = top(p) + 0.8 + q() * 0.5 - c.hy; const rr = Math.hypot(c.x, c.z);
-    if (rr < 7.5 || rr > 25 || B.cols.some(o => o !== p && blocks(o, c)) || below.some(o => blocks(o, c))) continue;
+    if (rr < 7.5 || rr > 25 || B.cols.some(o => (o !== p && blocks(o, c)) || caps(c, o)) || below.some(o => blocks(o, c) || caps(c, o))) continue;
     B.cols.push(c); B.stray = { id: idx, x: c.x, y: top(c), z: c.z };
   }
 
   return B;
 }
 
+// True when c hangs in the way of a steam vent or a mushroom, which throw you far higher than a jump.
+const caps = (c, o) => (o.look === 'vent' || o.look === 'cap') && c.y > o.y && c.y < o.y + 10.5 && Math.hypot(o.x - c.x, o.z - c.z) < o.r + c.r + 1.2;
 // True when one of two platforms would sit in the other's headroom.
 function blocks(q, c) {
   if (q.kind === 'bar') return false;
